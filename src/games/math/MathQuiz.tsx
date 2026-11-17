@@ -36,7 +36,7 @@ type Visual =
   | { t: 'none' }
 
 type Q =
-  | { mode: 'choice'; prompt: string; visual: Visual; options: string[]; answer: string; labels?: Record<string, string>; big?: boolean }
+  | { mode: 'choice'; prompt: string; visual: Visual; options: string[]; answer: string; labels?: Record<string, string>; hint?: string; big?: boolean }
   | { mode: 'build'; prompt: string; target: number; item: string }
   | { mode: 'sequence'; prompt: string; full: number[]; hidden: boolean[] }
   | { mode: 'order'; prompt: string; nums: number[] }
@@ -108,7 +108,7 @@ const GEN: Record<Kind, () => Q> = {
     return {
       mode: 'choice', big: true, prompt: 'איזה סימן מתאים?', visual: { t: 'compare', a, b },
       options: ['<', '=', '>'], answer: a < b ? '<' : a > b ? '>' : '=',
-      labels: { '<': 'קטן מ־', '=': 'שווה ל־', '>': 'גדול מ־' },
+      hint: '🐊 הפה הפתוח פונה אל המספר הגדול',
     }
   },
   eqneq() {
@@ -149,9 +149,39 @@ function makeRound(kinds: Kind[] | null): Q[] {
   return Array.from({ length: 8 }, (_, i) => GEN[kinds[i % kinds.length]]())
 }
 
+// טקסט להקראה: "ל-10" → "ל 10" כדי שההקראה לא תאמר "מינוס"
+const sayable = (t: string) => t.replace(/-(?=\d)/g, ' ').replace(/[?!.]/g, '')
+
+let audio: AudioContext | null = null
+function tone(notes: [number, number][], type: OscillatorType = 'sine', vol = 0.18) {
+  try {
+    audio ??= new AudioContext()
+    if (audio.state === 'suspended') audio.resume()
+    let t = audio.currentTime
+    for (const [freq, dur] of notes) {
+      const o = audio.createOscillator()
+      const g = audio.createGain()
+      o.type = type
+      o.frequency.value = freq
+      g.gain.setValueAtTime(vol, t)
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur)
+      o.connect(g).connect(audio.destination)
+      o.start(t)
+      o.stop(t + dur)
+      t += dur * 0.8
+    }
+  } catch { /* אין שמע */ }
+}
+const sfx = {
+  tap: () => tone([[660, 0.06]], 'triangle', 0.08),
+  ok: () => tone([[523, 0.12], [659, 0.12], [784, 0.22]]),
+  bad: () => tone([[220, 0.18]], 'triangle', 0.12),
+  win: () => tone([[523, 0.14], [659, 0.14], [784, 0.14], [1047, 0.4]]),
+}
+
 function speak(text: string) {
   try {
-    const u = new SpeechSynthesisUtterance(text)
+    const u = new SpeechSynthesisUtterance(sayable(text))
     u.lang = 'he-IL'
     u.rate = 0.9
     speechSynthesis.cancel()
@@ -173,7 +203,11 @@ function TenFrame({ cells, ghost }: { cells: boolean[]; ghost?: boolean }) {
 function VisualView({ v }: { v: Visual }) {
   switch (v.t) {
     case 'items':
-      return <div className="mq-box">{Array.from({ length: v.n }, (_, i) => <span key={i} className="mq-item">{v.item}</span>)}</div>
+      return (
+        <div className="mq-box">
+          <div className={`mq-items ${v.n > 5 ? 'two' : ''}`}>{Array.from({ length: v.n }, (_, i) => <span key={i} className="mq-item">{v.item}</span>)}</div>
+        </div>
+      )
     case 'frame':
       return <div className="mq-box"><TenFrame cells={Array.from({ length: 10 }, (_, i) => i < v.n)} ghost /></div>
     case 'frames':
@@ -203,7 +237,7 @@ function VisualView({ v }: { v: Visual }) {
     case 'vases':
       return (
         <div className="mq-box mq-vases">
-          <div className="mq-flowers">{Array.from({ length: v.total }, (_, i) => <span key={i}>🌹</span>)}</div>
+          <div className="mq-flowers">{Array.from({ length: v.total }, (_, i) => <span key={i} className={i < v.a ? 'used' : ''}>🌹</span>)}</div>
           <div className="mq-vase-row">
             <div className="mq-vase">
               <div className="mq-vase-in">{v.a === 0 ? <b>0</b> : Array.from({ length: v.a }, (_, i) => <span key={i}>🌹</span>)}</div>
@@ -221,7 +255,7 @@ function VisualView({ v }: { v: Visual }) {
   }
 }
 
-interface ModeProps<T> { q: T; locked: boolean; onAnswer: (ok: boolean) => void }
+interface ModeProps<T> { q: T; locked: boolean; onAnswer: (ok: boolean, msg?: string) => void }
 
 function Choice({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'choice' }>>) {
   const [wrong, setWrong] = useState<string[]>([])
@@ -229,6 +263,7 @@ function Choice({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'choice' }
   return (
     <>
       <VisualView v={q.visual} />
+      {q.hint && <div className="mq-tip">{q.hint}</div>}
       <div className={q.big ? 'mq-choices' : 'mq-pad'} dir="ltr">
         {q.options.map((o) => (
           <button
@@ -255,14 +290,14 @@ function Build({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'build' }>>
   const [n, setN] = useState(0)
   return (
     <>
-      <div className="mq-box mq-build" onClick={() => !locked && n < 12 && setN(n + 1)}>
-        {n === 0 && <span className="mq-hint">געו כאן כדי להוסיף {q.item}</span>}
-        {Array.from({ length: n }, (_, i) => <span key={i} className="mq-item pop">{q.item}</span>)}
+      <div className="mq-box mq-build" onClick={() => { if (!locked && n < 10) { sfx.tap(); setN(n + 1) } }}>
+        {n === 0 && <span className="mq-hint">👆 געו כאן כדי להוסיף {q.item}</span>}
+        {n > 0 && <div className={`mq-items ${n > 5 ? 'two' : ''}`}>{Array.from({ length: n }, (_, i) => <span key={i} className="mq-item pop">{q.item}</span>)}</div>}
       </div>
       <div className="mq-actions">
-        <button className="mq-act add" disabled={locked || n >= 12} onClick={() => setN(n + 1)}>➕</button>
+        <button className="mq-act add" disabled={locked || n >= 10} onClick={() => { sfx.tap(); setN(n + 1) }}>➕</button>
         <button className="mq-act remove" disabled={locked || n === 0} onClick={() => setN(n - 1)}>➖</button>
-        <button className="mq-act check" disabled={locked || n === 0} onClick={() => onAnswer(n === q.target)}>✔ בדיקה</button>
+        <button className="mq-act check" disabled={locked || n === 0} onClick={() => onAnswer(n === q.target, n < q.target ? 'חסר עוד, ספרו שוב' : 'יש יותר מדי, ספרו שוב')}>✔ בדיקה</button>
       </div>
     </>
   )
@@ -338,6 +373,7 @@ function Order({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'order' }>>
 
 function Multi({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'multi' }>>) {
   const [sel, setSel] = useState<number[]>([])
+  const [bad, setBad] = useState<number[]>([])
   const want = (v: number) => (q.dir === 'gt' ? v > q.pivot : v < q.pivot)
   return (
     <>
@@ -345,8 +381,8 @@ function Multi({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'multi' }>>
         {PAD.map(Number).map((v) => (
           <button
             key={v}
-            disabled={locked}
-            className={`mq-btn ${sel.includes(v) ? 'sel' : ''} ${v === q.pivot ? 'pivot' : ''}`}
+            disabled={locked || v === q.pivot}
+            className={`mq-btn ${bad.includes(v) ? 'bad' : sel.includes(v) ? 'sel' : ''} ${v === q.pivot ? 'pivot' : ''}`}
             onClick={() => setSel((s) => (s.includes(v) ? s.filter((x) => x !== v) : [...s, v]))}
           >
             <span>{v}</span>
@@ -357,7 +393,16 @@ function Multi({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'multi' }>>
         <button
           className="mq-act check"
           disabled={locked || sel.length === 0}
-          onClick={() => onAnswer(PAD.map(Number).every((v) => want(v) === sel.includes(v)))}
+          onClick={() => {
+            const extra = sel.filter((v) => !want(v))
+            const missing = PAD.map(Number).filter((v) => want(v) && !sel.includes(v))
+            if (!extra.length && !missing.length) return onAnswer(true)
+            if (extra.length) {
+              setBad(extra)
+              setTimeout(() => { setSel((s) => s.filter((v) => want(v))); setBad([]) }, 700)
+            }
+            onAnswer(false, extra.length ? 'המספרים באדום לא מתאימים' : 'חסרים עוד מספרים')
+          }}
         >
           ✔ בדיקה
         </button>
@@ -373,30 +418,43 @@ export default function MathQuiz() {
   const [stars, setStars] = useState(0)
   const [feedback, setFeedback] = useState<'ok' | 'bad' | null>(null)
   const [praise, setPraise] = useState('')
+  const [oops, setOops] = useState('')
   const firstTry = useRef(true)
+  const oopsTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   function start(kinds: Kind[] | null) {
-    setRound({ kinds, qs: makeRound(kinds) })
+    const qs = makeRound(kinds)
+    setRound({ kinds, qs })
+    speak(qs[0].prompt)
     setIdx(0)
     setStars(0)
     setFeedback(null)
     firstTry.current = true
   }
 
-  function onAnswer(ok: boolean) {
-    if (feedback === 'ok') return
+  function onAnswer(ok: boolean, msg = 'נסו שוב 💪') {
+    if (feedback === 'ok' || !round) return
     if (ok) {
       if (firstTry.current) setStars((s) => s + 1)
       setPraise(pick(PRAISE))
       setFeedback('ok')
+      setOops('')
+      sfx.ok()
       setTimeout(() => {
         setFeedback(null)
         firstTry.current = true
-        setIdx((i) => i + 1)
-      }, 1100)
+        const next = idx + 1
+        setIdx(next)
+        if (next < round.qs.length) speak(round.qs[next].prompt)
+        else sfx.win()
+      }, 1200)
     } else {
       firstTry.current = false
       setFeedback('bad')
+      setOops(msg)
+      clearTimeout(oopsTimer.current)
+      oopsTimer.current = setTimeout(() => setOops(''), 2200)
+      sfx.bad()
       setTimeout(() => setFeedback((f) => (f === 'bad' ? null : f)), 450)
     }
   }
@@ -446,7 +504,7 @@ export default function MathQuiz() {
   return (
     <>
       <div className="mq-top">
-        <button className="mq-link" onClick={() => setRound(null)}>✖</button>
+        <button className="mq-exit" onClick={() => { speechSynthesis.cancel(); setRound(null) }} aria-label="חזרה לנושאים">✖</button>
         <div className="trace-progress mq-progress"><div style={{ width: `${(idx / total) * 100}%` }} /></div>
         <span className="mq-stars">⭐ {stars}</span>
       </div>
@@ -454,13 +512,14 @@ export default function MathQuiz() {
         <span>{q.prompt}</span>
         <button className="mq-speak" onClick={() => speak(q.prompt)} aria-label="הקראה">🔊</button>
       </div>
-      <div key={idx} className={`mq-body ${feedback === 'bad' ? 'shake' : ''}`}>
+      <div key={idx} onClick={() => oops && feedback !== 'bad' && setOops('')} className={`mq-body ${feedback === 'bad' ? 'shake' : ''}`}>
         {q.mode === 'choice' && <Choice q={q} {...props} />}
         {q.mode === 'build' && <Build q={q} {...props} />}
         {q.mode === 'sequence' && <Sequence q={q} {...props} />}
         {q.mode === 'order' && <Order q={q} {...props} />}
         {q.mode === 'multi' && <Multi q={q} {...props} />}
       </div>
+      <div className={`mq-oops ${oops && feedback !== 'ok' ? 'show' : ''}`}>{oops}</div>
       {feedback === 'ok' && <div className="mq-praise">🎉 {praise}</div>}
     </>
   )

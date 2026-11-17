@@ -86,9 +86,9 @@ export const games: GameMeta[] = [
   },
   {
     id: 'math-quiz',
-    title: 'מוכנים למבדק בחשבון',
+    title: 'מוכנים למבדק',
     subtitle: 'מספרים עד 10: סופרים, משווים ומשלימים',
-    emoji: '🔢',
+    emoji: '🧮',
     path: '/game/math-quiz',
     element: <MathQuiz />,
     art: <MathArt />,
