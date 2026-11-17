@@ -1,5 +1,6 @@
 import TicTacToe from './games/tictactoe/TicTacToe'
 import TraceLetters from './games/letters/TraceLetters'
+import MathQuiz from './games/math/MathQuiz'
 // עורך האותיות מוסתר — לשחזור: import StrokeEditor from './games/letters/StrokeEditor'
 
 // איורי SVG למסך הבית — ציור צבעוני לכל משחק
@@ -39,6 +40,21 @@ function LettersArt() {
   )
 }
 
+function MathArt() {
+  return (
+    <svg viewBox="0 0 120 90" className="card-art">
+      <rect x="8" y="10" width="104" height="72" rx="12" fill="#fff" opacity="0.9" />
+      <text x="30" y="50" fontSize="34" textAnchor="middle" fill="#e74c3c" style={{ fontWeight: 900 }} className="art-wiggle">1</text>
+      <text x="60" y="50" fontSize="34" textAnchor="middle" fill="#2979ff" style={{ fontWeight: 900 }} className="art-wiggle2">2</text>
+      <text x="90" y="50" fontSize="34" textAnchor="middle" fill="#27ae60" style={{ fontWeight: 900 }} className="art-wiggle">3</text>
+      <text x="30" y="74" fontSize="16" textAnchor="middle">🐟</text>
+      <text x="60" y="74" fontSize="16" textAnchor="middle" fill="#8e44ad" style={{ fontWeight: 900 }}>&lt; = &gt;</text>
+      <text x="90" y="74" fontSize="16" textAnchor="middle">🌹</text>
+      <text x="100" y="22" fontSize="14">✨</text>
+    </svg>
+  )
+}
+
 export interface GameMeta {
   id: string
   title: string
@@ -67,6 +83,15 @@ export const games: GameMeta[] = [
     path: '/game/trace-letters',
     element: <TraceLetters />,
     art: <LettersArt />,
+  },
+  {
+    id: 'math-quiz',
+    title: 'מוכנים למבדק בחשבון',
+    subtitle: 'מספרים עד 10: סופרים, משווים ומשלימים',
+    emoji: '🔢',
+    path: '/game/math-quiz',
+    element: <MathQuiz />,
+    art: <MathArt />,
   },
   // עורך האותיות (StrokeEditor) מוסתר מהילדים — לשחזור הוסיפו רישום חזרה לכאן
   // {
