@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { speak, stopSpeaking, tone, unlockAudio } from './audio'
 
 // ───────── עזרי אקראיות ─────────
 const rnd = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1))
@@ -149,44 +150,11 @@ function makeRound(kinds: Kind[] | null): Q[] {
   return Array.from({ length: 8 }, (_, i) => GEN[kinds[i % kinds.length]]())
 }
 
-// טקסט להקראה: "ל-10" → "ל 10" כדי שההקראה לא תאמר "מינוס"
-const sayable = (t: string) => t.replace(/-(?=\d)/g, ' ').replace(/[?!.]/g, '')
-
-let audio: AudioContext | null = null
-function tone(notes: [number, number][], type: OscillatorType = 'sine', vol = 0.18) {
-  try {
-    audio ??= new AudioContext()
-    if (audio.state === 'suspended') audio.resume()
-    let t = audio.currentTime
-    for (const [freq, dur] of notes) {
-      const o = audio.createOscillator()
-      const g = audio.createGain()
-      o.type = type
-      o.frequency.value = freq
-      g.gain.setValueAtTime(vol, t)
-      g.gain.exponentialRampToValueAtTime(0.001, t + dur)
-      o.connect(g).connect(audio.destination)
-      o.start(t)
-      o.stop(t + dur)
-      t += dur * 0.8
-    }
-  } catch { /* אין שמע */ }
-}
 const sfx = {
   tap: () => tone([[660, 0.06]], 'triangle', 0.08),
   ok: () => tone([[523, 0.12], [659, 0.12], [784, 0.22]]),
   bad: () => tone([[220, 0.18]], 'triangle', 0.12),
   win: () => tone([[523, 0.14], [659, 0.14], [784, 0.14], [1047, 0.4]]),
-}
-
-function speak(text: string) {
-  try {
-    const u = new SpeechSynthesisUtterance(sayable(text))
-    u.lang = 'he-IL'
-    u.rate = 0.9
-    speechSynthesis.cancel()
-    speechSynthesis.speak(u)
-  } catch { /* אין הקראה בדפדפן הזה */ }
 }
 
 // ───────── רכיבי תצוגה ─────────
@@ -423,6 +391,7 @@ export default function MathQuiz() {
   const oopsTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   function start(kinds: Kind[] | null) {
+    unlockAudio()
     const qs = makeRound(kinds)
     setRound({ kinds, qs })
     speak(qs[0].prompt)
@@ -504,13 +473,13 @@ export default function MathQuiz() {
   return (
     <>
       <div className="mq-top">
-        <button className="mq-exit" onClick={() => { speechSynthesis.cancel(); setRound(null) }} aria-label="חזרה לנושאים">✖</button>
+        <button className="mq-exit" onClick={() => { stopSpeaking(); setRound(null) }} aria-label="חזרה לנושאים">✖</button>
         <div className="trace-progress mq-progress"><div style={{ width: `${(idx / total) * 100}%` }} /></div>
         <span className="mq-stars">⭐ {stars}</span>
       </div>
       <div className="status mq-prompt">
         <span>{q.prompt}</span>
-        <button className="mq-speak" onClick={() => speak(q.prompt)} aria-label="הקראה">🔊</button>
+        <button className="mq-speak" onClick={() => { unlockAudio(); speak(q.prompt) }} aria-label="הקראה">🔊</button>
       </div>
       <div key={idx} onClick={() => oops && feedback !== 'bad' && setOops('')} className={`mq-body ${feedback === 'bad' ? 'shake' : ''}`}>
         {q.mode === 'choice' && <Choice q={q} {...props} />}
