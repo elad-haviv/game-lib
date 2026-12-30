@@ -43,7 +43,7 @@ h1 { font: 400 34px/1.2 var(--round); }
 .talker-pic { flex: none; width: clamp(92px, 15dvh, 124px); }
 .bubble { flex: 1; background: var(--card); border-radius: 24px; padding: 12px 16px; font: 400 23px/1.3 var(--round); }
 .talker.big { flex: 1; min-height: 0; flex-direction: column; justify-content: center; text-align: center; gap: 2px; }
-.talker.big .talker-pic { width: clamp(120px, calc(100dvh - 560px), 236px); }
+.talker.big .talker-pic { width: clamp(120px, calc(100dvh - 540px), 236px); }
 .talker.big .bubble { flex: none; padding: 12px 22px; font-size: 24px; }
 
 /* מי משחק */
@@ -57,11 +57,9 @@ h1 { font: 400 34px/1.2 var(--round); }
 .note { text-align: center; }
 
 /* הבית */
-.games { display: flex; flex-direction: column; gap: 14px; flex: none; padding-top: 12px; }
-.game-btn { display: flex; align-items: center; gap: 10px; height: clamp(84px, 13dvh, 108px); padding: 0 14px; border-radius: 28px; font: 400 27px var(--round); }
-.game-btn img { width: 84px; height: 82%; object-fit: contain; }
-.game-btn span { flex: 1; text-align: right; }
-.game-btn svg { flex: none; }
+.games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; flex: none; padding-top: 12px; }
+.game-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: clamp(116px, 17.5dvh, 150px); padding: 8px 6px; border-radius: 28px; font: 400 23px/1.15 var(--round); }
+.game-btn img { flex: 0 1 62%; min-height: 0; max-width: 90%; object-fit: contain; }
 .bye { gap: 14px; } .bye .talker.big .talker-pic { width: min(280px, 40dvh); }
 .little { align-items: center; text-align: center; gap: 12px; } .little .top { align-self: stretch; }
 .little-pic { width: min(310px, 45dvh); margin-top: 4dvh; }
@@ -142,6 +140,7 @@ h1 { font: 400 34px/1.2 var(--round); }
 /* אותיות */
 .letters-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: min(12px, 1.5dvh) 12px; align-content: start; padding: 4px 0 10px; }
 .letter-btn { position: relative; height: clamp(56px, 9.2dvh, 86px); border-radius: 24px; background: var(--card); box-shadow: 0 5px 0 var(--edge); font: 700 42px/1 Rubik, sans-serif; }
+.letters-grid[dir=ltr] .letter-btn { height: clamp(52px, 8.2dvh, 80px); }
 .letter-btn.lv1 { background: var(--pale); } .letter-btn.lv2 { background: var(--main); box-shadow: 0 5px 0 var(--deep); }
 .letter-btn img { position: absolute; top: -4px; left: -4px; width: 30px; }
 .trace-card { flex: 1; min-height: 0; border-radius: 30px; background: var(--card); overflow: hidden; }

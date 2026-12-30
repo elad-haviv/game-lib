@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { LETTERS, BRUSH_COLORS } from './data'
+import { LETTERS, BRUSH_COLORS, type Letter } from './data'
+import { ENGLISH } from './english'
 import { Talker, usePlay } from '../../ui/kit'
 import Dots from '../../ui/Dots'
 import { sfx } from '../../lib/audio'
@@ -30,9 +31,9 @@ function orderFor(name: string, kinder: boolean): number[] {
   return [...mine, ...all.filter((i) => !mine.includes(i))]
 }
 
-export default function TraceLetters() {
+/** אותו משחק לשתי השפות. order: סדר ההצגה, לפי מקום במערך letters */
+function Trace({ letters, order, game, ltr }: { letters: Letter[]; order: number[]; game: 'letters' | 'english'; ltr?: boolean }) {
   const { child, line, tell, event, finish } = usePlay()
-  const order = useMemo(() => orderFor(child.name, child.stage === 'kinder'), [child.name, child.stage])
   const [at, setAt] = useState<number | null>(null)
   const [stroke, setStroke] = useState(0)
   const [prog, setProg] = useState(0) // 0..1 בקו הנוכחי. לא נמחק גם כשהאצבע סוטה.
@@ -45,7 +46,7 @@ export default function TraceLetters() {
   const svg = useRef<SVGSVGElement>(null)
   const down = useRef(false)
 
-  const letter = at === null ? null : LETTERS[at]
+  const letter = at === null ? null : letters[at]
   const cur = letter?.strokes[Math.min(stroke, letter.strokes.length - 1)]
   const pts = useMemo(() => (cur ? samplePath(cur) : []), [cur])
 
@@ -54,7 +55,7 @@ export default function TraceLetters() {
   function open(i: number) {
     setAt(i); setStroke(0); setProg(0); setDemo(false); setReady(false)
     helped.current = false
-    void tell([letterClip(LETTERS[i].char)])
+    void tell([letterClip(letters[i].char)])
   }
   function toPt(e: React.PointerEvent): Pt {
     const m = svg.current!.getScreenCTM()!.inverse()
@@ -88,7 +89,7 @@ export default function TraceLetters() {
   function complete() {
     setReady(true)
     sfx.ok()
-    event({ type: 'letter', game: 'letters', key: letter!.char, ok: !helped.current })
+    event({ type: 'letter', game, key: letter!.char, ok: !helped.current })
     setWroteNow((w) => [...w, letter!.char])
     const n = written + 1
     setWritten(n)
@@ -120,9 +121,9 @@ export default function TraceLetters() {
       <>
         <Dots total={PER_ROUND} done={written} />
         <Talker child={child} line={line} onTap={() => void tell(line)} />
-        <div className="letters-grid">
+        <div className="letters-grid" dir={ltr ? 'ltr' : undefined}>
           {order.map((i) => {
-            const c = LETTERS[i].char, lv = wroteNow.includes(c) ? 2 : child.letters[c] ?? 0
+            const c = letters[i].char, lv = wroteNow.includes(c) ? 2 : child.letters[c] ?? 0
             return <button key={c} className={`letter-btn lv${lv}`} onClick={() => open(i)}>{c}{lv === 2 && <img src="/art/star.webp" alt="" />}</button>
           })}
         </div>
@@ -163,3 +164,12 @@ export default function TraceLetters() {
     </>
   )
 }
+
+export default function TraceLetters() {
+  const { child } = usePlay()
+  const order = useMemo(() => orderFor(child.name, child.stage === 'kinder'), [child.name, child.stage])
+  return <Trace letters={LETTERS} order={order} game="letters" />
+}
+
+const A_TO_Z = ENGLISH.map((_, i) => i)
+export const TraceEnglish = () => <Trace letters={ENGLISH} order={A_TO_Z} game="english" ltr />
