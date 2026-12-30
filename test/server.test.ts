@@ -1,0 +1,110 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
+import type { AddressInfo } from 'node:net'
+
+const dir = mkdtempSync(join(tmpdir(), 'gl-'))
+Object.assign(process.env, { DATA_DIR: dir, FAMILY_PASSWORD: 'test-family-pass', INSECURE_COOKIE: '1', OPENROUTER_API_KEY: 'k' })
+const spoken: string[] = []
+const tts = createServer(async (req, res) => {
+  let s = ''
+  for await (const c of req) s += c
+  spoken.push(JSON.parse(s).input)
+  res.end(Buffer.from('RIFF-fake-wav'))
+})
+let base = '', cookie = ''
+let app: typeof import('../server/app.ts').app
+let dbm: typeof import('../server/db.ts')
+const call = async (path: string, method = 'GET', body?: unknown, extra: Record<string, string> = {}) => {
+  const r = await fetch(base + path, { method, headers: { cookie, ...(body ? { 'content-type': 'application/json' } : {}), ...extra }, body: body ? JSON.stringify(body) : undefined })
+  return { status: r.status, set: r.headers.get('set-cookie'), json: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.arrayBuffer() }
+}
+before(async () => {
+  await new Promise<void>((r) => tts.listen(0, r))
+  process.env.TTS_URL = `http://127.0.0.1:${(tts.address() as AddressInfo).port}`
+  app = (await import('../server/app.ts')).app
+  dbm = await import('../server/db.ts')
+  await new Promise<void>((r) => app.listen(0, r))
+  base = `http://127.0.0.1:${(app.address() as AddressInfo).port}/api`
+})
+after(() => { app.close(); tts.close(); app.closeAllConnections(); tts.closeAllConnections() })
+
+test('nothing is readable before pairing', async () => {
+  for (const p of ['/state', '/parent/overview', '/say/right1']) assert.equal((await call(p)).status, 401)
+  assert.equal((await call('/events', 'POST', { events: [] })).status, 401)
+  assert.equal((await call('/pair', 'POST', { password: 'nope', label: 'x' })).status, 403)
+  assert.equal((await call('/pair', 'POST', { password: 'test-family-pass', label: 'x' }, { origin: 'https://evil.example' })).status, 403)
+  const r = await call('/pair', 'POST', { password: 'test-family-pass', label: 'phone' })
+  assert.equal(r.status, 200)
+  assert.match(r.set!, /HttpOnly/)
+  cookie = r.set!.split(';')[0]
+  assert.deepEqual((await call('/state')).json.children, [])
+})
+
+test('the parents area needs the code and locks after five wrong tries', async () => {
+  assert.equal((await call('/parent/overview')).status, 403)
+  assert.equal((await call('/parent/pin', 'POST', { pin: '12ab56' })).status, 400)
+  assert.equal((await call('/parent/pin', 'POST', { pin: '123456' })).status, 200)
+  assert.equal((await call('/parent/overview')).status, 200)
+  await call('/parent/close', 'POST', {})
+  assert.equal((await call('/parent/pin', 'POST', { pin: '999999' })).status, 403, 'a child cannot replace the code')
+  for (let i = 0; i < 5; i++) assert.equal((await call('/parent/login', 'POST', { pin: '000000' })).status, 403)
+  assert.equal((await call('/parent/login', 'POST', { pin: '123456' })).status, 429)
+  dbm.db.exec("DELETE FROM settings WHERE key LIKE 'lock-%'")
+  assert.equal((await call('/parent/login', 'POST', { pin: '123456' })).status, 200)
+  assert.ok(!dbm.getSetting('pin')!.includes('123456'))
+})
+
+test('children, events, time limit and deletion', async () => {
+  const kid = { name: 'Test', nikud: '', animal: 'cow', stage: 'kinder', gender: 'f' }
+  assert.equal((await call('/parent/child', 'POST', { ...kid, animal: 'dragon' })).status, 400)
+  const { id } = (await call('/parent/child', 'POST', kid)).json
+  const other = (await call('/parent/child', 'POST', { ...kid, name: 'Other' })).json.id
+  await call(`/parent/child/${id}`, 'PUT', { limitMin: 15 })
+  const at = Date.now(), ev = (n: number, x: object) => ({ id: `event-${n}-abcdef`, child: id, game: 'math', at, ...x })
+  const events = [ev(1, { type: 'time', n: 60 }), ev(2, { type: 'round' }), ev(3, { type: 'letter', key: 'א', ok: true }), ev(4, { type: 'letter', key: 'א', ok: true }),
+    ev(5, { type: 'hack' }), { ...ev(6, { type: 'round' }), child: 999 }]
+  await call('/events', 'POST', { events })
+  await call('/events', 'POST', { events }) // שליחה חוזרת לא נספרת פעמיים
+  const c = (await call('/state')).json.children[0]
+  assert.deepEqual([c.limitMin, c.todaySec, c.stickers, c.letters['א']], [15, 60, 1, 2])
+  const o = (await call('/parent/overview')).json
+  assert.equal(o.children[0].days.at(-1).min, 1)
+  assert.equal(o.children[1].stickers, 0)
+  await call('/parent/limit', 'POST', { limitMin: 20 })
+  assert.deepEqual((await call('/state')).json.children.map((x: { limitMin: number }) => x.limitMin), [20, 20])
+  assert.equal((await call(`/parent/child/${id}`, 'DELETE')).status, 400)
+  await call(`/parent/child/${id}?scope=events`, 'DELETE')
+  assert.equal((await call('/state')).json.children[0].stickers, 0)
+  await call(`/parent/child/${other}?scope=child`, 'DELETE')
+  assert.equal((await call('/state')).json.children.length, 1)
+})
+
+test('speech takes phrase ids only and records each one once', async () => {
+  assert.equal((await call('/say/anything-else')).status, 404)
+  assert.equal((await call('/say/constructor')).status, 404)
+  await call('/say/right1?who=lady')
+  await call('/say/right1?who=lady')
+  assert.equal(spoken.length, 1)
+  const id = (await call('/state')).json.children[0].id
+  assert.equal((await call(`/say/name?who=cow&child=${id}`)).status, 200)
+  assert.match(spoken[1], /Test/)
+})
+
+test('backup is written once a day and a device can be removed', async () => {
+  dbm.backup(); dbm.backup()
+  assert.equal(readdirSync(join(dir, 'backup')).length, 1)
+  const me = (await call('/parent/overview')).json.devices[0]
+  await call(`/parent/device/${me.id}`, 'DELETE')
+  assert.equal((await call('/state')).status, 401)
+})
+
+test("the father's letter strokes are unchanged", async () => {
+  const { LETTERS } = await import('../src/games/letters/data.ts')
+  assert.equal(LETTERS.length, 22)
+  assert.equal(createHash('sha256').update(JSON.stringify(LETTERS)).digest('hex'), 'be5e45909fc643549de6f1a035cf2030239182849f26aec7f53c0f1eeada07cc')
+})

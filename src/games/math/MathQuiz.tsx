@@ -1,252 +1,106 @@
-import { useRef, useState } from 'react'
-import { speak, stopSpeaking, tone, unlockAudio } from './audio'
+import { useEffect, useRef, useState } from 'react'
+import { LADDER, pickRound } from '../../../shared/levels'
+import { Talker, usePlay } from '../../ui/kit'
+import Dots from '../../ui/Dots'
+import { sfx } from '../../lib/audio'
+import { PRAISE } from '../../lib/voice'
+import { PAD, makeQuestion, type Item, type Q, type Visual } from './questions'
 
-// ───────── עזרי אקראיות ─────────
-const rnd = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1))
-const pick = <T,>(arr: T[]): T => arr[rnd(0, arr.length - 1)]
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = rnd(0, i)
-    ;[a[i], a[j]] = [a[j], a[i]]
-  }
-  return a
-}
+const Pic = ({ item }: { item: Item }) => <img src={`/art/${item}.webp`} alt="" draggable={false} />
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-const ITEMS = [
-  { e: '🐟', name: 'דגים' },
-  { e: '🍎', name: 'תפוחים' },
-  { e: '🍇', name: 'אשכולות ענבים' },
-  { e: '🍐', name: 'אגסים' },
-  { e: '⭐', name: 'כוכבים' },
-  { e: '🎈', name: 'בלונים' },
-  { e: '🦋', name: 'פרפרים' },
-  { e: '🍓', name: 'תותים' },
-]
-const PAD = Array.from({ length: 11 }, (_, i) => String(i))
-const PRAISE = ['כל הכבוד!', 'מעולה!', 'יופי!', 'נהדר!', 'אלופים!']
+// ───────── ציורי השאלה ─────────
+// help 0: בלי עזרה, 1: רמז מצויר, 2: הדגמה מלאה
 
-// ───────── סוגי שאלות ─────────
-type Visual =
-  | { t: 'items'; item: string; n: number }
-  | { t: 'frame'; n: number }
-  | { t: 'frames'; a: boolean[]; b: boolean[] }
-  | { t: 'compare'; a: number; b: number }
-  | { t: 'neighbor'; n: number; side: 'before' | 'after' }
-  | { t: 'vases'; total: number; a: number }
-  | { t: 'none' }
-
-type Q =
-  | { mode: 'choice'; prompt: string; visual: Visual; options: string[]; answer: string; labels?: Record<string, string>; hint?: string; big?: boolean }
-  | { mode: 'build'; prompt: string; target: number; item: string }
-  | { mode: 'sequence'; prompt: string; full: number[]; hidden: boolean[] }
-  | { mode: 'order'; prompt: string; nums: number[] }
-  | { mode: 'multi'; prompt: string; pivot: number; dir: 'gt' | 'lt' }
-
-type Kind =
-  | 'count' | 'circle' | 'build' | 'to10' | 'vase' | 'before' | 'after'
-  | 'sequence' | 'order' | 'compare' | 'eqneq' | 'bigger' | 'multi'
-
-function randomCells(n: number): boolean[] {
-  const idx = shuffle(Array.from({ length: 10 }, (_, i) => i)).slice(0, n)
-  return Array.from({ length: 10 }, (_, i) => idx.includes(i))
-}
-
-const GEN: Record<Kind, () => Q> = {
-  count() {
-    const it = pick(ITEMS)
-    const n = rnd(1, 10)
-    return { mode: 'choice', prompt: `כמה ${it.name} יש?`, visual: { t: 'items', item: it.e, n }, options: PAD, answer: String(n) }
-  },
-  circle() {
-    const it = pick(ITEMS)
-    const n = rnd(2, 10)
-    const near = shuffle([n - 2, n - 1, n + 1, n + 2].filter((x) => x >= 0 && x <= 10)).slice(0, 2)
-    return {
-      mode: 'choice', big: true, prompt: 'איזה מספר מתאים לכמות?',
-      visual: { t: 'items', item: it.e, n }, options: shuffle([n, ...near]).map(String), answer: String(n),
-    }
-  },
-  build() {
-    const it = pick(ITEMS)
-    const target = rnd(1, 10)
-    return { mode: 'build', prompt: `שימו ${target} ${it.name} בקופסה`, target, item: it.e }
-  },
-  to10() {
-    const n = rnd(1, 9)
-    return { mode: 'choice', prompt: 'כמה חסר כדי להגיע ל-10?', visual: { t: 'frame', n }, options: PAD, answer: String(10 - n) }
-  },
-  vase() {
-    const total = rnd(5, 10)
-    const a = rnd(0, total)
-    return {
-      mode: 'choice', prompt: `יש ${total} פרחים. בכד אחד ${a}. כמה בכד השני?`,
-      visual: { t: 'vases', total, a }, options: PAD, answer: String(total - a),
-    }
-  },
-  before() {
-    const n = rnd(1, 10)
-    return { mode: 'choice', prompt: `מי בא לפני ${n}?`, visual: { t: 'neighbor', n, side: 'before' }, options: PAD, answer: String(n - 1) }
-  },
-  after() {
-    const n = rnd(0, 9)
-    return { mode: 'choice', prompt: `מי בא אחרי ${n}?`, visual: { t: 'neighbor', n, side: 'after' }, options: PAD, answer: String(n + 1) }
-  },
-  sequence() {
-    const asc = Math.random() < 0.6
-    const start = asc ? rnd(0, 4) : rnd(6, 10)
-    const full = Array.from({ length: 7 }, (_, i) => (asc ? start + i : start - i))
-    const visible = shuffle([0, 1, 2, 3, 4, 5, 6]).slice(0, 3)
-    return { mode: 'sequence', prompt: 'השלימו את המספרים החסרים', full, hidden: full.map((_, i) => !visible.includes(i)) }
-  },
-  order() {
-    const nums = shuffle(PAD.map(Number)).slice(0, 4)
-    return { mode: 'order', prompt: 'סדרו מהקטן לגדול', nums }
-  },
-  compare() {
-    const a = rnd(0, 10)
-    const b = Math.random() < 0.25 ? a : rnd(0, 10)
-    return {
-      mode: 'choice', big: true, prompt: 'איזה סימן מתאים?', visual: { t: 'compare', a, b },
-      options: ['<', '=', '>'], answer: a < b ? '<' : a > b ? '>' : '=',
-      hint: '🐊 הפה הפתוח פונה אל המספר הגדול',
-    }
-  },
-  eqneq() {
-    const a = rnd(3, 9)
-    const b = Math.random() < 0.5 ? a : Math.min(10, Math.max(1, a + pick([-2, -1, 1])))
-    return {
-      mode: 'choice', big: true, prompt: 'שווה או לא שווה?', visual: { t: 'frames', a: randomCells(a), b: randomCells(b) },
-      options: ['=', '≠'], answer: a === b ? '=' : '≠', labels: { '=': 'שווה', '≠': 'לא שווה' },
-    }
-  },
-  bigger() {
-    const nums = shuffle(PAD.map(Number)).slice(0, 3)
-    const big = Math.random() < 0.5
-    return {
-      mode: 'choice', big: true, prompt: big ? 'איזה מספר הכי גדול?' : 'איזה מספר הכי קטן?', visual: { t: 'none' },
-      options: nums.map(String), answer: String(big ? Math.max(...nums) : Math.min(...nums)),
-    }
-  },
-  multi() {
-    const pivot = rnd(2, 8)
-    const dir = pick(['gt', 'lt'] as const)
-    return { mode: 'multi', prompt: `סמנו את כל המספרים ${dir === 'gt' ? 'הגדולים' : 'הקטנים'} מ-${pivot}`, pivot, dir }
-  },
-}
-
-const TOPICS: { id: string; title: string; emoji: string; kinds: Kind[] }[] = [
-  { id: 'count', title: 'כמה יש?', emoji: '🐟', kinds: ['count', 'circle'] },
-  { id: 'build', title: 'שימו בקופסה', emoji: '📦', kinds: ['build'] },
-  { id: 'ten', title: 'משלימים ל-10', emoji: '🔟', kinds: ['to10', 'vase'] },
-  { id: 'near', title: 'לפני ואחרי', emoji: '👈', kinds: ['before', 'after'] },
-  { id: 'line', title: 'ישר המספרים', emoji: '🔢', kinds: ['sequence', 'order'] },
-  { id: 'cmp', title: 'גדול, קטן, שווה', emoji: '🐊', kinds: ['compare', 'eqneq', 'bigger', 'multi'] },
-]
-const ALL_KINDS = Object.keys(GEN) as Kind[]
-
-function makeRound(kinds: Kind[] | null): Q[] {
-  if (!kinds) return shuffle(ALL_KINDS).slice(0, 10).map((k) => GEN[k]())
-  return Array.from({ length: 8 }, (_, i) => GEN[kinds[i % kinds.length]]())
-}
-
-const sfx = {
-  tap: () => tone([[660, 0.06]], 'triangle', 0.08),
-  ok: () => tone([[523, 0.12], [659, 0.12], [784, 0.22]]),
-  bad: () => tone([[220, 0.18]], 'triangle', 0.12),
-  win: () => tone([[523, 0.14], [659, 0.14], [784, 0.14], [1047, 0.4]]),
-}
-
-// ───────── רכיבי תצוגה ─────────
-function TenFrame({ cells, ghost }: { cells: boolean[]; ghost?: boolean }) {
+/** פריטים שאפשר לגעת בהם ולספור בקול */
+function Items({ item, n, help }: { item: Item; n: number; help: number }) {
+  const { tell } = usePlay()
+  const [tapped, setTapped] = useState<number[]>([])
+  const shown = help ? Array.from({ length: n }, (_, i) => i) : tapped
   return (
-    <div className="mq-frame" dir="ltr">
-      {cells.map((on, i) => (
-        <div key={i} className="mq-frame-cell">{on ? <span className="mq-dot" /> : ghost ? <span className="mq-dot ghost" /> : null}</div>
-      ))}
+    <div className={`items n${n > 6 ? 3 : n > 4 ? 2 : 1}`}>
+      {Array.from({ length: n }, (_, i) => {
+        const k = shown.indexOf(i)
+        return (
+          <button key={i} aria-label="לספור" className={k >= 0 ? 'hit' : ''} onClick={() => { if (help || tapped.includes(i)) return; setTapped([...tapped, i]); void tell([tapped.length + 1]) }}>
+            <Pic item={item} />{k >= 0 && <b>{k + 1}</b>}
+          </button>
+        )
+      })}
     </div>
   )
 }
 
-function VisualView({ v }: { v: Visual }) {
+function TenFrame({ cells, numbers }: { cells: boolean[]; numbers?: 'on' | 'off' }) {
+  let k = 0
+  return (
+    <div className="frame" dir="ltr">
+      {cells.map((on, i) => <span key={i} className={on ? 'on' : ''}>{numbers && (numbers === 'on') === on ? ++k : ''}</span>)}
+    </div>
+  )
+}
+
+/** ישר המספרים, רמז לשאלות של לפני, אחרי, גדול וקטן */
+function NumberLine({ mark, goal }: { mark: number[]; goal?: number[] }) {
+  return <div className="line" dir="ltr">{PAD.map((x) => <span key={x} className={mark.includes(Number(x)) ? 'mark' : goal?.includes(Number(x)) ? 'goal' : ''}>{x}</span>)}</div>
+}
+
+function VisualView({ v, help, answer }: { v: Visual; help: number; answer: string }) {
+  const goal = help > 1 ? [Number(answer)] : undefined
   switch (v.t) {
-    case 'items':
-      return (
-        <div className="mq-box">
-          <div className={`mq-items ${v.n > 5 ? 'two' : ''}`}>{Array.from({ length: v.n }, (_, i) => <span key={i} className="mq-item">{v.item}</span>)}</div>
+    case 'items': return <Items item={v.item} n={v.n} help={help} />
+    case 'frame': return <TenFrame cells={Array.from({ length: 10 }, (_, i) => i < v.n)} numbers={help ? 'off' : undefined} />
+    case 'frames': return <div className="two" dir="ltr"><TenFrame cells={v.a} numbers={help ? 'on' : undefined} /><TenFrame cells={v.b} numbers={help ? 'on' : undefined} /></div>
+    case 'compare': return (
+      <div className="stack">
+        <div className="pair-row" dir="ltr"><b>{v.a}</b><img src="/art/croc.webp" alt="" className={`croc ${help && v.a > v.b ? 'left' : ''}`} /><b>{v.b}</b></div>
+        {help > 0 && <NumberLine mark={[v.a, v.b]} />}
+      </div>
+    )
+    case 'neighbor': return (
+      <div className="stack">
+        <div className="pair-row" dir="ltr">{v.side === 'before' && <i>?</i>}<b>{v.n}</b>{v.side === 'after' && <i>?</i>}</div>
+        {help > 0 && <NumberLine mark={[v.n]} goal={goal} />}
+      </div>
+    )
+    case 'vases': return (
+      <div className="stack">
+        <div className="flowers">{Array.from({ length: v.total }, (_, i) => <span key={i} className={i < v.a ? 'used' : ''}><img src="/art/flower.webp" alt="" />{help > 0 && i >= v.a && <b>{i - v.a + 1}</b>}</span>)}</div>
+        <div className="vases" dir="ltr">
+          <span><img src="/art/vase.webp" alt="" /><b>{v.a}</b></span>
+          <span><img src="/art/vase.webp" alt="" /><b>?</b></span>
         </div>
-      )
-    case 'frame':
-      return <div className="mq-box"><TenFrame cells={Array.from({ length: 10 }, (_, i) => i < v.n)} ghost /></div>
-    case 'frames':
-      return (
-        <div className="mq-frames" dir="ltr">
-          <TenFrame cells={v.a} />
-          <span className="mq-q">?</span>
-          <TenFrame cells={v.b} />
-        </div>
-      )
-    case 'compare':
-      return (
-        <div className="mq-compare" dir="ltr">
-          <span className="mq-num">{v.a}</span>
-          <span className="mq-q">?</span>
-          <span className="mq-num">{v.b}</span>
-        </div>
-      )
-    case 'neighbor':
-      return (
-        <div className="mq-compare" dir="ltr">
-          {v.side === 'before' && <span className="mq-q">?</span>}
-          <span className="mq-num">{v.n}</span>
-          {v.side === 'after' && <span className="mq-q">?</span>}
-        </div>
-      )
-    case 'vases':
-      return (
-        <div className="mq-box mq-vases">
-          <div className="mq-flowers">{Array.from({ length: v.total }, (_, i) => <span key={i} className={i < v.a ? 'used' : ''}>🌹</span>)}</div>
-          <div className="mq-vase-row">
-            <div className="mq-vase">
-              <div className="mq-vase-in">{v.a === 0 ? <b>0</b> : Array.from({ length: v.a }, (_, i) => <span key={i}>🌹</span>)}</div>
-              <span className="mq-vase-emoji">🏺</span>
-            </div>
-            <div className="mq-vase">
-              <div className="mq-vase-in"><span className="mq-q small">?</span></div>
-              <span className="mq-vase-emoji">🏺</span>
-            </div>
-          </div>
-        </div>
-      )
-    default:
-      return null
+      </div>
+    )
+    case 'none': return help > 0 ? <NumberLine mark={[]} goal={goal} /> : null
   }
 }
 
-interface ModeProps<T> { q: T; locked: boolean; onAnswer: (ok: boolean, msg?: string) => void }
+// ───────── סוגי התשובות ─────────
+interface Mode<T> { q: Extract<Q, { mode: T }>; help: number; locked: boolean; answer: (ok: boolean) => void }
 
-function Choice({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'choice' }>>) {
-  const [wrong, setWrong] = useState<string[]>([])
+function Choice({ q, help, locked, answer }: Mode<'choice'>) {
+  const [bad, setBad] = useState('')
   const [right, setRight] = useState(false)
+  const pad = q.options.length > 4
+  // ברמז לשאלת "הכי גדול" מסמנים על ישר המספרים את האפשרויות
+  const v = q.visual
   return (
     <>
-      <VisualView v={q.visual} />
-      {q.hint && <div className="mq-tip">{q.hint}</div>}
-      <div className={q.big ? 'mq-choices' : 'mq-pad'} dir="ltr">
+      <div className={`play-box ${v.t === 'none' ? 'short' : ''}`}>
+        {v.t === 'none' ? (help ? <NumberLine mark={q.options.map(Number)} goal={help > 1 ? [Number(q.answer)] : undefined} /> : <div className="pair-row" dir="ltr">{q.options.map((o) => <b key={o}>{o}</b>)}</div>)
+          : <VisualView v={v} help={help} answer={q.answer} />}
+      </div>
+      <div className={pad ? 'pad' : `choices c${q.options.length}`} dir="ltr">
         {q.options.map((o) => (
-          <button
-            key={o}
-            disabled={locked || wrong.includes(o)}
-            className={`mq-btn ${wrong.includes(o) ? 'wrong' : ''} ${right && o === q.answer ? 'right' : ''}`}
+          <button key={o} disabled={locked} className={`ans ${right && o === q.answer ? 'right' : ''} ${bad === o ? 'bad' : ''} ${help > 1 && o === q.answer ? 'glow' : ''}`}
             onClick={() => {
               const ok = o === q.answer
               if (ok) setRight(true)
-              else setWrong((w) => [...w, o])
-              onAnswer(ok)
-            }}
-          >
-            <span>{o}</span>
-            {q.labels && <small dir="rtl">{q.labels[o]}</small>}
+              else { setBad(o); setTimeout(() => setBad(''), 700) }
+              answer(ok)
+            }}>
+            {o}{q.labels && <small dir="rtl">{q.labels[o]}</small>}
           </button>
         ))}
       </div>
@@ -254,126 +108,89 @@ function Choice({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'choice' }
   )
 }
 
-function Build({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'build' }>>) {
+function Build({ q, help, locked, answer }: Mode<'build'>) {
+  const { tell } = usePlay()
   const [n, setN] = useState(0)
+  const set = (x: number) => { if (locked || x < 0 || x > 10) return; setN(x); sfx.tap(); if (x) void tell([x]) }
   return (
     <>
-      <div className="mq-box mq-build" onClick={() => { if (!locked && n < 10) { sfx.tap(); setN(n + 1) } }}>
-        {n === 0 && <span className="mq-hint">👆 געו כאן כדי להוסיף {q.item}</span>}
-        {n > 0 && <div className={`mq-items ${n > 5 ? 'two' : ''}`}>{Array.from({ length: n }, (_, i) => <span key={i} className="mq-item pop">{q.item}</span>)}</div>}
-      </div>
-      <div className="mq-actions">
-        <button className="mq-act add" disabled={locked || n >= 10} onClick={() => { sfx.tap(); setN(n + 1) }}>➕</button>
-        <button className="mq-act remove" disabled={locked || n === 0} onClick={() => setN(n - 1)}>➖</button>
-        <button className="mq-act check" disabled={locked || n === 0} onClick={() => onAnswer(n === q.target, n < q.target ? 'חסר עוד, ספרו שוב' : 'יש יותר מדי, ספרו שוב')}>✔ בדיקה</button>
+      <button className="play-box build" onClick={() => set(n + 1)} aria-label="להוסיף אחד לקופסה">
+        <span className="target">{q.target}</span>
+        <span className="built">{Array.from({ length: Math.max(n, help ? q.target : 0) }, (_, i) => <span key={i} className={i >= n ? 'shadow' : i >= q.target && help ? 'extra' : ''}><Pic item={q.item} />{help > 0 && <b>{i + 1}</b>}</span>)}</span>
+        <img src="/art/box.webp" alt="" className="box" />
+      </button>
+      <div className="build-row" dir="ltr">
+        <button className="ans" aria-label="להוריד אחד" disabled={locked || !n} onClick={() => set(n - 1)}>−</button>
+        <button className="ans" aria-label="להוסיף אחד" disabled={locked || n >= 10} onClick={() => set(n + 1)}>+</button>
+        <button className="ans go" aria-label="סיימתי" disabled={locked || !n} onClick={() => answer(n === q.target)}>✓</button>
       </div>
     </>
   )
 }
 
-function Sequence({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'sequence' }>>) {
-  const [filled, setFilled] = useState<boolean[]>(q.hidden.map((h) => !h))
+function Sequence({ q, help, locked, answer }: Mode<'sequence'>) {
+  const [filled, setFilled] = useState(q.hidden.map((h) => !h))
+  const [bad, setBad] = useState('')
   const cur = filled.indexOf(false)
   return (
     <>
-      <div className="mq-seq" dir="ltr">
-        {q.full.map((v, i) => (
-          <span key={i} className={`mq-seq-cell ${i === cur ? 'cur' : ''} ${q.hidden[i] && filled[i] ? 'done' : ''}`}>
-            {filled[i] ? v : i === cur ? '?' : ''}
-          </span>
-        ))}
-      </div>
-      <div className="mq-pad" dir="ltr">
+      <div className="play-box short"><div className="stack">
+        <div className="seq" dir="ltr">{q.full.map((v, i) => <span key={i} className={`${i === cur ? 'cur' : ''} ${q.hidden[i] && filled[i] ? 'done' : ''}`}>{filled[i] ? v : i === cur ? '?' : ''}</span>)}</div>
+        {help > 0 && <NumberLine mark={q.full.filter((_, i) => filled[i])} goal={help > 1 && cur >= 0 ? [q.full[cur]] : undefined} />}
+      </div></div>
+      <div className="pad" dir="ltr">
         {PAD.map((o) => (
-          <button
-            key={o}
-            className="mq-btn"
-            disabled={locked || cur < 0}
-            onClick={() => {
-              if (Number(o) !== q.full[cur]) return onAnswer(false)
-              const nf = filled.map((f, i) => f || i === cur)
-              setFilled(nf)
-              if (nf.every(Boolean)) onAnswer(true)
-            }}
-          >
-            <span>{o}</span>
-          </button>
+          <button key={o} className={`ans ${bad === o ? 'bad' : ''} ${help > 1 && cur >= 0 && Number(o) === q.full[cur] ? 'glow' : ''}`} disabled={locked || cur < 0} onClick={() => {
+            if (Number(o) !== q.full[cur]) { setBad(o); setTimeout(() => setBad(''), 700); return answer(false) }
+            const f = filled.map((x, i) => x || i === cur)
+            setFilled(f); sfx.tap()
+            if (f.every(Boolean)) answer(true)
+          }}>{o}</button>
         ))}
       </div>
     </>
   )
 }
 
-function Order({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'order' }>>) {
+function Order({ q, help, locked, answer }: Mode<'order'>) {
   const sorted = [...q.nums].sort((a, b) => a - b)
   const [placed, setPlaced] = useState(0)
+  const [bad, setBad] = useState(-1)
   return (
     <>
-      <div className="mq-seq" dir="ltr">
-        {sorted.map((v, i) => (
-          <span key={i} className={`mq-seq-cell wide ${i === placed ? 'cur' : ''} ${i < placed ? 'done' : ''}`}>{i < placed ? v : ''}</span>
+      <div className="play-box short"><div className="stack">
+        <div className="seq four" dir="ltr">{sorted.map((v, i) => <span key={i} className={i === placed ? 'cur' : i < placed ? 'done' : ''}>{i < placed ? v : ''}</span>)}</div>
+        {help > 0 && <NumberLine mark={q.nums} goal={help > 1 ? [sorted[placed]] : undefined} />}
+      </div></div>
+      <div className="choices c4" dir="ltr">
+        {q.nums.map((v) => (
+          <button key={v} className={`ans ${bad === v ? 'bad' : ''} ${help > 1 && v === sorted[placed] ? 'glow' : ''}`} style={{ visibility: sorted.indexOf(v) < placed ? 'hidden' : 'visible' }} disabled={locked} onClick={() => {
+            if (v !== sorted[placed]) { setBad(v); setTimeout(() => setBad(-1), 700); return answer(false) }
+            setPlaced(placed + 1); sfx.tap()
+            if (placed + 1 === sorted.length) answer(true)
+          }}>{v}</button>
         ))}
-      </div>
-      <div className="mq-order-hint" dir="ltr"><span>קטן</span><span>➜</span><span>גדול</span></div>
-      <div className="mq-choices" dir="ltr">
-        {q.nums.map((v) => {
-          const used = sorted.indexOf(v) < placed
-          return (
-            <button
-              key={v}
-              className="mq-btn"
-              style={{ visibility: used ? 'hidden' : 'visible' }}
-              disabled={locked}
-              onClick={() => {
-                if (v !== sorted[placed]) return onAnswer(false)
-                setPlaced(placed + 1)
-                if (placed + 1 === sorted.length) onAnswer(true)
-              }}
-            >
-              <span>{v}</span>
-            </button>
-          )
-        })}
       </div>
     </>
   )
 }
 
-function Multi({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'multi' }>>) {
+function Multi({ q, help, locked, answer }: Mode<'multi'>) {
   const [sel, setSel] = useState<number[]>([])
-  const [bad, setBad] = useState<number[]>([])
-  const want = (v: number) => (q.dir === 'gt' ? v > q.pivot : v < q.pivot)
+  const want = PAD.map(Number).filter((v) => (q.dir === 'gt' ? v > q.pivot : v < q.pivot))
   return (
     <>
-      <div className="mq-pad" dir="ltr">
-        {PAD.map(Number).map((v) => (
-          <button
-            key={v}
-            disabled={locked || v === q.pivot}
-            className={`mq-btn ${bad.includes(v) ? 'bad' : sel.includes(v) ? 'sel' : ''} ${v === q.pivot ? 'pivot' : ''}`}
-            onClick={() => setSel((s) => (s.includes(v) ? s.filter((x) => x !== v) : [...s, v]))}
-          >
-            <span>{v}</span>
-          </button>
-        ))}
-      </div>
-      <div className="mq-actions">
-        <button
-          className="mq-act check"
-          disabled={locked || sel.length === 0}
-          onClick={() => {
-            const extra = sel.filter((v) => !want(v))
-            const missing = PAD.map(Number).filter((v) => want(v) && !sel.includes(v))
-            if (!extra.length && !missing.length) return onAnswer(true)
-            if (extra.length) {
-              setBad(extra)
-              setTimeout(() => { setSel((s) => s.filter((v) => want(v))); setBad([]) }, 700)
-            }
-            onAnswer(false, extra.length ? 'המספרים באדום לא מתאימים' : 'חסרים עוד מספרים')
-          }}
-        >
-          ✔ בדיקה
-        </button>
+      <div className="play-box short"><div className="stack">
+        <div className="pair-row" dir="ltr"><b>{q.pivot}</b></div>
+        {help > 0 && <NumberLine mark={[q.pivot]} goal={help > 1 ? want : undefined} />}
+      </div></div>
+      <div className="pad" dir="ltr">
+        {PAD.map(Number).map((v) => <button key={v} disabled={locked || v === q.pivot} aria-pressed={sel.includes(v)} className={`ans ${sel.includes(v) ? 'sel' : ''} ${help > 1 && want.includes(v) ? 'glow' : ''}`} onClick={() => { sfx.tap(); setSel(sel.includes(v) ? sel.filter((x) => x !== v) : [...sel, v]) }}>{v}</button>)}
+        <button className="ans go" aria-label="סיימתי" disabled={locked || !sel.length} onClick={() => {
+          const ok = sel.length === want.length && sel.every((v) => want.includes(v))
+          if (!ok) setSel(sel.filter((v) => want.includes(v))) // מה שנכון נשאר מסומן
+          answer(ok)
+        }}>✓</button>
       </div>
     </>
   )
@@ -381,115 +198,51 @@ function Multi({ q, locked, onAnswer }: ModeProps<Extract<Q, { mode: 'multi' }>>
 
 // ───────── המשחק ─────────
 export default function MathQuiz() {
-  const [round, setRound] = useState<{ kinds: Kind[] | null; qs: Q[] } | null>(null)
-  const [idx, setIdx] = useState(0)
-  const [stars, setStars] = useState(0)
-  const [feedback, setFeedback] = useState<'ok' | 'bad' | null>(null)
-  const [praise, setPraise] = useState('')
-  const [oops, setOops] = useState('')
-  const firstTry = useRef(true)
-  const oopsTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const { child, line, tell, event, finish } = usePlay()
+  const stage = child.stage as 'kinder' | 'grade1'
+  const [qs, setQs] = useState(() => pickRound(stage, child.skills).map((s) => makeQuestion(s, stage === 'kinder')))
+  const [i, setI] = useState(0)
+  const [miss, setMiss] = useState(0)
+  const [locked, setLocked] = useState(false)
+  const hard = useRef(0) // שאלות קשות ברצף
+  const q = qs[i]
+  useEffect(() => { void tell(q.line) }, [i]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function start(kinds: Kind[] | null) {
-    unlockAudio()
-    const qs = makeRound(kinds)
-    setRound({ kinds, qs })
-    speak(qs[0].prompt)
-    setIdx(0)
-    setStars(0)
-    setFeedback(null)
-    firstTry.current = true
-  }
-
-  function onAnswer(ok: boolean, msg = 'נסו שוב 💪') {
-    if (feedback === 'ok' || !round) return
-    if (ok) {
-      if (firstTry.current) setStars((s) => s + 1)
-      setPraise(pick(PRAISE))
-      setFeedback('ok')
-      setOops('')
-      sfx.ok()
-      setTimeout(() => {
-        setFeedback(null)
-        firstTry.current = true
-        const next = idx + 1
-        setIdx(next)
-        if (next < round.qs.length) speak(round.qs[next].prompt)
-        else sfx.win()
-      }, 1200)
-    } else {
-      firstTry.current = false
-      setFeedback('bad')
-      setOops(msg)
-      clearTimeout(oopsTimer.current)
-      oopsTimer.current = setTimeout(() => setOops(''), 2200)
+  async function answer(ok: boolean) {
+    if (locked) return
+    if (!ok) {
       sfx.bad()
-      setTimeout(() => setFeedback((f) => (f === 'bad' ? null : f)), 450)
+      const m = miss + 1
+      setMiss(m)
+      return void tell([m === 1 ? 'again' : m === 2 ? 'hint' : 'show'])
     }
+    setLocked(true)
+    sfx.ok()
+    event({ type: 'answer', game: 'math', key: q.skill, ok: miss === 0 })
+    hard.current = miss >= 2 ? hard.current + 1 : 0
+    // שתי שאלות קשות ברצף: ההמשך עובר בשקט למשהו מוכר יותר
+    if (hard.current >= 2) {
+      hard.current = 0
+      const easy = LADDER[stage].slice(0, 3)
+      setQs(qs.map((x, k) => (k > i ? makeQuestion(easy[k % 3], stage === 'kinder') : x)))
+    }
+    await Promise.all([tell([PRAISE[i % PRAISE.length]]), wait(1300)])
+    if (i + 1 >= qs.length) return finish()
+    setMiss(0); setLocked(false); setI(i + 1)
   }
 
-  if (!round) {
-    return (
-      <div className="mq-menu">
-        <button className="mq-start" onClick={() => start(null)}>
-          <span className="mq-start-emoji">🚀</span>
-          <span>מוכנים למבדק!</span>
-          <small>10 שאלות מכל הנושאים</small>
-        </button>
-        <div className="library-header">או תרגלו נושא אחד:</div>
-        <div className="mq-topics">
-          {TOPICS.map((t, i) => (
-            <button key={t.id} className={`mq-topic t${i % 6}`} onClick={() => start(t.kinds)}>
-              <span className="mq-topic-emoji">{t.emoji}</span>
-              {t.title}
-            </button>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  const total = round.qs.length
-  if (idx >= total) {
-    const great = stars >= total * 0.8
-    return (
-      <div className="modal-overlay">
-        <div className="modal-card">
-          <img src="/mascot.png" alt="" style={{ width: 90, mixBlendMode: 'multiply' }} />
-          <div className="modal-emoji">{great ? '🏆' : '🎉'}</div>
-          <div className="modal-title">{great ? 'אלופים! מוכנים למבדק!' : 'כל הכבוד על התרגול!'}</div>
-          <div className="modal-score">⭐ {stars} מתוך {total}</div>
-          <button className="modal-play" onClick={() => start(round.kinds)}>▶ שחק שוב</button>
-          <button className="mq-link" onClick={() => setRound(null)}>בחירת נושא</button>
-        </div>
-      </div>
-    )
-  }
-
-  const q = round.qs[idx]
-  const locked = feedback === 'ok'
-  const props = { locked, onAnswer }
-
+  const p = { help: Math.max(0, Math.min(2, miss - 1)), locked, answer: (ok: boolean) => void answer(ok) }
   return (
     <>
-      <div className="mq-top">
-        <button className="mq-exit" onClick={() => { stopSpeaking(); setRound(null) }} aria-label="חזרה לנושאים">✖</button>
-        <div className="trace-progress mq-progress"><div style={{ width: `${(idx / total) * 100}%` }} /></div>
-        <span className="mq-stars">⭐ {stars}</span>
+      <Dots total={qs.length} done={i + (locked ? 1 : 0)} />
+      <Talker child={child} line={line} onTap={() => void tell(q.line)} />
+      <div className="math" key={i}>
+        {q.mode === 'choice' && <Choice q={q} {...p} />}
+        {q.mode === 'build' && <Build q={q} {...p} />}
+        {q.mode === 'sequence' && <Sequence q={q} {...p} />}
+        {q.mode === 'order' && <Order q={q} {...p} />}
+        {q.mode === 'multi' && <Multi q={q} {...p} />}
       </div>
-      <div className="status mq-prompt">
-        <span>{q.prompt}</span>
-        <button className="mq-speak" onClick={() => { unlockAudio(); speak(q.prompt) }} aria-label="הקראה">🔊</button>
-      </div>
-      <div key={idx} onClick={() => oops && feedback !== 'bad' && setOops('')} className={`mq-body ${feedback === 'bad' ? 'shake' : ''}`}>
-        {q.mode === 'choice' && <Choice q={q} {...props} />}
-        {q.mode === 'build' && <Build q={q} {...props} />}
-        {q.mode === 'sequence' && <Sequence q={q} {...props} />}
-        {q.mode === 'order' && <Order q={q} {...props} />}
-        {q.mode === 'multi' && <Multi q={q} {...props} />}
-      </div>
-      <div className={`mq-oops ${oops && feedback !== 'ok' ? 'show' : ''}`}>{oops}</div>
-      {feedback === 'ok' && <div className="mq-praise">🎉 {praise}</div>}
     </>
   )
 }

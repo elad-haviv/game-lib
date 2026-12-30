@@ -1,15 +1,16 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { LETTERS, BRUSH_COLORS } from './data'
+import { Talker, usePlay } from '../../ui/kit'
+import Dots from '../../ui/Dots'
+import { sfx } from '../../lib/audio'
+import { letterClip } from '../../../shared/phrases'
 
 type Pt = [number, number]
-
-const TOL = 15          // סטייה מותרת מהמסלול (יחידות SVG)
-const START_TOL = 18    // רדיוס התחלה מהנקודה הירוקה
-const RESUME_TOL = 18   // המשך מקו קיים אחרי הרמת אצבע
-
-function dist(a: Pt, b: Pt) {
-  return Math.hypot(a[0] - b[0], a[1] - b[1])
-}
+const TOL = 16 // סטייה מותרת מהמסלול (יחידות SVG)
+const START_TOL = 20 // רדיוס התחלה מהעיגול הירוק, גם אחרי הרמת אצבע
+const PER_ROUND = 3
+const COLOR_NAMES = ['אדום', 'ורוד', 'כחול', 'תכלת', 'ירוק', 'צהוב']
+const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
 // דגימת נתיב SVG לנקודות צפופות בעזרת getPointAtLength
 function samplePath(d: string, step = 1.5): Pt[] {
@@ -17,172 +18,148 @@ function samplePath(d: string, step = 1.5): Pt[] {
   el.setAttribute('d', d)
   const len = el.getTotalLength()
   const n = Math.max(2, Math.ceil(len / step))
-  const out: Pt[] = []
-  for (let i = 0; i <= n; i++) {
-    const p = el.getPointAtLength((len * i) / n)
-    out.push([p.x, p.y])
-  }
-  return out
+  return Array.from({ length: n + 1 }, (_, i) => { const p = el.getPointAtLength((len * i) / n); return [p.x, p.y] })
 }
 
-// המרת מיקום מסך (clientX/Y) לקואורדינטות ה-viewBox (0-100, כולל שוליים)
-function toSvg(e: React.PointerEvent, el: SVGSVGElement): Pt {
-  const r = el.getBoundingClientRect()
-  const k = Math.min(r.width, r.height) / 114 // קנה מידה של ה-viewBox המרובע
-  const ox = (r.width - 114 * k) / 2
-  const oy = (r.height - 114 * k) / 2
-  return [
-    (e.clientX - r.left - ox) / k - 7,
-    (e.clientY - r.top - oy) / k - 7,
-  ]
+const BASE: Record<string, string> = { ך: 'כ', ם: 'מ', ן: 'נ', ף: 'פ', ץ: 'צ' }
+/** בגן מתחילים מהאותיות של השם. בכיתה א' לפי סדר האלף-בית. */
+function orderFor(name: string, kinder: boolean): number[] {
+  const all = LETTERS.map((_, i) => i)
+  if (!kinder) return all
+  const mine = [...new Set([...name].map((c) => LETTERS.findIndex((l) => l.char === (BASE[c] ?? c))).filter((i) => i >= 0))]
+  return [...mine, ...all.filter((i) => !mine.includes(i))]
 }
 
 export default function TraceLetters() {
-  const [letterIdx, setLetterIdx] = useState(0)
-  const [strokeIdx, setStrokeIdx] = useState(0)
-  const [color, setColor] = useState(BRUSH_COLORS[3])
-  const [trace, setTrace] = useState<Pt[]>([])
-  const [progress, setProgress] = useState(0) // 0..1 התקדמות בקו הנוכחי
-  const [shake, setShake] = useState(false)
-  const [celebrate, setCelebrate] = useState(false)
-  const svgRef = useRef<SVGSVGElement>(null)
-  const tracing = useRef(false)
-  const progressRef = useRef(0)
+  const { child, line, tell, event, finish } = usePlay()
+  const order = useMemo(() => orderFor(child.name, child.stage === 'kinder'), [child.name, child.stage])
+  const [at, setAt] = useState<number | null>(null)
+  const [stroke, setStroke] = useState(0)
+  const [prog, setProg] = useState(0) // 0..1 בקו הנוכחי. לא נמחק גם כשהאצבע סוטה.
+  const [color, setColor] = useState(BRUSH_COLORS[child.animal === 'cow' ? 2 : 1])
+  const [demo, setDemo] = useState(false)
+  const [written, setWritten] = useState(0)
+  const [ready, setReady] = useState(false) // האות הושלמה
+  const [wroteNow, setWroteNow] = useState<string[]>([])
+  const helped = useRef(false)
+  const svg = useRef<SVGSVGElement>(null)
+  const down = useRef(false)
 
-  const letter = LETTERS[letterIdx]
-  const strokeD = letter.strokes[strokeIdx]
-  const dense = useMemo(() => samplePath(strokeD), [letterIdx, strokeIdx])
-  const startPt = dense[0]
-  const endPt = dense[dense.length - 1]
+  const letter = at === null ? null : LETTERS[at]
+  const cur = letter?.strokes[Math.min(stroke, letter.strokes.length - 1)]
+  const pts = useMemo(() => (cur ? samplePath(cur) : []), [cur])
 
-  function resetStroke() {
-    setTrace([])
-    progressRef.current = 0
-    setProgress(0)
-    tracing.current = false
-    setShake(true)
-    setTimeout(() => setShake(false), 350)
+  useEffect(() => { void tell(['trace']) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function open(i: number) {
+    setAt(i); setStroke(0); setProg(0); setDemo(false); setReady(false)
+    helped.current = false
+    void tell([letterClip(LETTERS[i].char)])
   }
-
-  function gotoLetter(idx: number) {
-    setLetterIdx(((idx % LETTERS.length) + LETTERS.length) % LETTERS.length)
-    setStrokeIdx(0)
-    setTrace([])
-    progressRef.current = 0
-    setProgress(0)
-    setCelebrate(false)
+  function toPt(e: React.PointerEvent): Pt {
+    const m = svg.current!.getScreenCTM()!.inverse()
+    return [e.clientX * m.a + e.clientY * m.c + m.e, e.clientX * m.b + e.clientY * m.d + m.f]
   }
-
-  function speak() {
-    try {
-      const u = new SpeechSynthesisUtterance(letter.name)
-      u.lang = 'he-IL'
-      speechSynthesis.cancel()
-      speechSynthesis.speak(u)
-    } catch { /* אין קול */ }
-  }
-
-  function completeStroke() {
-    tracing.current = false
-    setTrace([])
-    progressRef.current = 0
-    setProgress(0)
-    if (strokeIdx + 1 < letter.strokes.length) {
-      setStrokeIdx((s) => s + 1)
-    } else {
-      setCelebrate(true)
-      speak()
-    }
-  }
+  const idx = Math.round(prog * (pts.length - 1))
 
   function onDown(e: React.PointerEvent) {
-    if (celebrate) return
-    const el = svgRef.current
-    if (!el) return
-    const p = toSvg(e, el)
-    // המשך מקו קיים אחרי הרמת אצבע — ליד הנקודה האחרונה שצוירה
-    if (trace.length > 1 && dist(p, trace[trace.length - 1]) <= RESUME_TOL) {
-      tracing.current = true
-      return
-    }
-    // התחלה חדשה — ליד העיגול הירוק
-    if (trace.length === 0 && dist(p, startPt) <= START_TOL) {
-      try { el.setPointerCapture(e.pointerId) } catch { /* synthetic pointer */ }
-      tracing.current = true
-      setTrace([startPt])
-      progressRef.current = 0
-      setProgress(0)
-    }
+    if (demo || ready || !letter) return
+    if (dist(toPt(e), pts[idx]) > START_TOL) return
+    down.current = true
+    try { svg.current!.setPointerCapture(e.pointerId) } catch { /* */ }
   }
-
   function onMove(e: React.PointerEvent) {
-    if (!tracing.current || celebrate) return
-    const el = svgRef.current
-    if (!el) return
-    const p = toSvg(e, el)
-    // מרחק מהמסלול — רק מנקודת ההתקדמות והלאה
-    let best = Infinity
-    let bestIdx = 0
-    const from = Math.max(0, Math.floor(progressRef.current * dense.length) - 10)
-    for (let i = from; i < dense.length; i++) {
-      const d = dist(p, dense[i])
-      if (d < best) { best = d; bestIdx = i }
+    if (!down.current || !letter) return
+    const p = toPt(e)
+    // מחפשים רק קצת קדימה, כדי שאי אפשר יהיה לדלג על חלק מהקו
+    let best = Infinity, bi = idx
+    for (let i = idx; i < Math.min(pts.length, idx + 14); i++) {
+      const d = dist(p, pts[i])
+      if (d < best) { best = d; bi = i }
     }
-    if (best > TOL) { resetStroke(); return }
-    setTrace((t) => [...t, p])
-    progressRef.current = Math.max(progressRef.current, bestIdx / (dense.length - 1))
-    setProgress(progressRef.current)
-    if (bestIdx >= dense.length - 3 && dist(p, endPt) <= TOL) completeStroke()
+    if (best > TOL || bi <= idx) return
+    if (bi < pts.length - 3) return setProg(bi / (pts.length - 1))
+    down.current = false
+    setProg(0)
+    setStroke(stroke + 1)
+    sfx.tap()
+    if (stroke + 1 >= letter.strokes.length) complete()
+  }
+  function complete() {
+    setReady(true)
+    sfx.ok()
+    event({ type: 'letter', game: 'letters', key: letter!.char, ok: !helped.current })
+    setWroteNow((w) => [...w, letter!.char])
+    const n = written + 1
+    setWritten(n)
+    // גם בלי קול נותנים רגע להסתכל על האות לפני מסך הסיום
+    void Promise.all([tell(['wrote', letterClip(letter!.char)]), new Promise((r) => setTimeout(r, 1600))]).then(() => { if (n >= PER_ROUND) finish() })
   }
 
-  function onUp() {
-    tracing.current = false // אפשר להרים את האצבע ולהמשיך מאיפה שהפסיקו
+  // הדגמה: הדמות כותבת את האות קו אחר קו, ואז מתחילים מחדש
+  useEffect(() => {
+    if (!demo || !letter) return
+    let s = 0, p = 0
+    setStroke(0); setProg(0)
+    const t = setInterval(() => {
+      p += 0.035
+      if (p >= 1) { p = 0; s++ }
+      if (s >= letter.strokes.length) {
+        clearInterval(t)
+        setStroke(s)
+        setTimeout(() => { setStroke(0); setProg(0); setDemo(false); void tell(['trace']) }, 900)
+        return
+      }
+      setStroke(s); setProg(p)
+    }, 40)
+    return () => clearInterval(t)
+  }, [demo]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!letter) {
+    return (
+      <>
+        <Dots total={PER_ROUND} done={written} />
+        <Talker child={child} line={line} onTap={() => void tell(line)} />
+        <div className="letters-grid">
+          {order.map((i) => {
+            const c = LETTERS[i].char, lv = wroteNow.includes(c) ? 2 : child.letters[c] ?? 0
+            return <button key={c} className={`letter-btn lv${lv}`} onClick={() => open(i)}>{c}{lv === 2 && <img src="/art/star.webp" alt="" />}</button>
+          })}
+        </div>
+      </>
+    )
   }
-
-  const strokeNum = strokeIdx + 1
-
+  const tracing = stroke < letter.strokes.length
+  const here = pts[idx], ahead = pts[Math.min(pts.length - 1, idx + 6)], end = pts[pts.length - 1]
+  const ang = (Math.atan2(ahead[1] - here[1], ahead[0] - here[0]) * 180) / Math.PI
+  const next = order[(order.indexOf(at!) + 1) % order.length]
   return (
     <>
-      <div className="letter-toolbar">
-        <button className="tool-btn" onClick={() => gotoLetter(letterIdx - 1)}>➡️</button>
-        <button className="tool-btn" onClick={speak}>🔊</button>
-        <button className="tool-btn" onClick={() => gotoLetter(letterIdx + 1)}>⬅️</button>
-      </div>
-      <div className="palette">
-        {BRUSH_COLORS.map((c) => (
-          <button key={c} className={`palette-btn ${c === color ? 'active' : ''}`} style={{ background: c }} onClick={() => setColor(c)} aria-label="צבע" />
-        ))}
-      </div>
-      <div className={`trace-wrap ${shake ? 'shake' : ''}`}>
-        <svg ref={svgRef} viewBox="-7 -7 114 114" className="trace-svg"
-          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
-          {letter.strokes.map((d, i) => (
-            <path key={i} d={d} fill="none" stroke="#ddd0f0" strokeWidth="17" strokeLinecap="round" strokeLinejoin="round" />
-          ))}
-          {letter.strokes.slice(0, strokeIdx).map((d, i) => (
-            <path key={`done-${i}`} d={d} fill="none" stroke={color} strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
-          ))}
-          <path d={strokeD} fill="none" stroke="#8e44ad" strokeWidth="7" strokeLinecap="round" strokeDasharray="6 8" opacity="0.9" />
-          <polyline points={trace.map((p) => p.join(',')).join(' ')} fill="none" stroke={color} strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx={startPt[0]} cy={startPt[1]} r="8" fill="#2ecc40" />
-          <circle cx={endPt[0]} cy={endPt[1]} r="8" fill="#ff3b30" />
+      <Dots total={PER_ROUND} done={written} />
+      <Talker child={child} line={line} onTap={() => void tell(line)} />
+      <div className="trace-card">
+        <svg ref={svg} viewBox="-3 7 106 100" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { down.current = false }} onPointerCancel={() => { down.current = false }} role="img" aria-label={`האות ${letter.name}`}>
+          {letter.strokes.map((d, i) => <path key={i} d={d} className="ghost" />)}
+          {letter.strokes.map((d, i) => {
+            const p = i < stroke ? 100 : i === stroke ? prog * 100 : 0
+            return p > 0 && <path key={i} d={d} className="ink" stroke={color} pathLength={100} strokeDasharray={`${p} 300`} />
+          })}
+          {tracing && <>
+            <path d={cur} className="guide" />
+            <circle cx={end[0]} cy={end[1]} r="5" fill="#FFFDF7" stroke="#6743A8" strokeWidth="2.4" />
+            <g transform={`translate(${here[0]} ${here[1]}) rotate(${ang})`}><circle r="8.5" fill="#2F7D4F" stroke="#FFFDF7" strokeWidth="2" /><path d="M-3.4 0H3.4M.4-3 3.4 0 .4 3" className="arrow" /></g>
+          </>}
         </svg>
-        <div className="trace-progress"><div style={{ width: `${progress * 100}%` }} /></div>
       </div>
-      <div className="trace-hint">
-        קו {strokeNum} מתוך {letter.strokes.length} — התחילו מהעיגול הירוק 🟢 וגמרו באדום 🔴
+      <div className="inks">
+        {BRUSH_COLORS.map((c, i) => <button key={c} className={c === color ? 'on' : ''} style={{ background: c }} onClick={() => setColor(c)} aria-label={COLOR_NAMES[i]} aria-pressed={c === color} />)}
       </div>
-      {celebrate && (
-        <div className="modal-overlay">
-          <div className="modal-card">
-            <img src="/mascot.png" alt="" style={{ width: 90, mixBlendMode: 'multiply' }} />
-            <div className="modal-emoji">🌟🎉</div>
-            <div className="modal-title">כל הכבוד!</div>
-            <div className="modal-score">כתבת את האות {letter.char} ({letter.name})</div>
-            <button className="modal-play" onClick={() => gotoLetter(letterIdx + 1)}>➡️ האות הבאה</button>
-          </div>
-        </div>
-      )}
+      <div className="row">
+        <button className="btn plain" onClick={() => { setAt(null); void tell(['trace']) }}>אוֹתִיּוֹת</button>
+        {ready
+          ? <button className="btn main" onClick={() => { if (written < PER_ROUND) open(next) }}>הָאוֹת הַבָּאָה</button>
+          : <button className="btn main" disabled={demo} onClick={() => { helped.current = true; setDemo(true); void tell(['watch']) }}>לִרְאוֹת אֵיךְ</button>}
+      </div>
     </>
   )
 }
