@@ -5,6 +5,7 @@ import { extname, join, normalize } from 'node:path'
 import { db, dayOf, getSetting, setSetting } from './db.ts'
 import { speech } from './tts.ts'
 import { ANIMALS, LADDER, STAGES, plays, skillLevel, type Level, type Skill, type Stage } from '../shared/levels.ts'
+import { KEEP, parseSum, type SumAnswer } from '../shared/sums.ts'
 import { clipText, type Gender } from '../shared/phrases.ts'
 
 const DIST = process.env.DIST_DIR ?? './dist'
@@ -92,11 +93,19 @@ export function progress(c: Child) {
   }
   const skills: Partial<Record<Skill, Level>> = {}
   if (plays(c.stage)) for (const s of LADDER[c.stage as 'kinder']) skills[s] = skillLevel(by.get(`answer:${s}`) ?? [])
+  // תרגילי חיבור וחיסור: 40 האחרונים בכל שלב, מהישן לחדש
+  const seen = new Map<number, number>()
+  const sums = (db.prepare("SELECT key, n, day FROM events WHERE child_id = ? AND type = 'answer' AND game = 'sums' ORDER BY at DESC, rowid DESC").all(c.id) as { key: string; n: number; day: string }[])
+    .map((r) => parseSum(r.key, r.n, r.day)).filter((x) => {
+      if (!x) return false
+      seen.set(x.step, (seen.get(x.step) ?? 0) + 1)
+      return seen.get(x.step)! <= KEEP
+    }).reverse() as SumAnswer[]
   const letters: Record<string, Level> = {}
   for (const [k, v] of by) if (k.startsWith('letter:')) letters[k.slice(7)] = v.filter((x) => x.ok).length >= 2 ? 2 : 1
   const sum = (sql: string, ...a: (string | number)[]) => Number((db.prepare(sql).get(...a) as { v: number | null }).v ?? 0)
   return {
-    skills, letters,
+    skills, letters, sums,
     tttWins: (by.get('ttt:won') ?? []).length,
     stickers: sum("SELECT COUNT(*) v FROM events WHERE child_id = ? AND type = 'round'", c.id),
     todaySec: sum("SELECT SUM(n) v FROM events WHERE child_id = ? AND type = 'time' AND day = ?", c.id, today),
@@ -116,7 +125,7 @@ function week(c: Child) {
 }
 
 const TYPES = ['answer', 'letter', 'ttt', 'round', 'time'] as const
-const GAMES = ['math', 'letters', 'english', 'ttt', 'app'] as const
+const GAMES = ['math', 'sums', 'letters', 'english', 'ttt', 'app'] as const
 function saveEvents(list: unknown) {
   if (!Array.isArray(list) || list.length > 500) throw new Fail(400, 'bad_value')
   const now = Date.now()

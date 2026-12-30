@@ -60,6 +60,11 @@ h1 { font: 400 34px/1.2 var(--round); }
 .games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; flex: none; padding-top: 12px; }
 .game-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: clamp(116px, 17.5dvh, 150px); padding: 8px 6px; border-radius: 28px; font: 400 23px/1.15 var(--round); }
 .game-btn img { flex: 0 1 62%; min-height: 0; max-width: 90%; object-fit: contain; }
+.five .games { gap: 15px 14px; }
+.five .game-btn { height: clamp(100px, 15.4dvh, 132px); font-size: clamp(19px, 2.9dvh, 23px); }
+.five .game-btn:first-child { grid-column: 1 / -1; flex-direction: row; gap: 18px; height: clamp(84px, 13dvh, 112px); font-size: 29px; }
+.five .game-btn:first-child img { flex: none; height: 88%; }
+.five .talker.big .talker-pic { width: clamp(100px, calc(100dvh - 535px), 210px); }
 .bye { gap: 14px; } .bye .talker.big .talker-pic { width: min(280px, 40dvh); }
 .little { align-items: center; text-align: center; gap: 12px; } .little .top { align-self: stretch; }
 .little-pic { width: min(310px, 45dvh); margin-top: 4dvh; }
@@ -137,6 +142,30 @@ h1 { font: 400 34px/1.2 var(--round); }
 .seq span { height: 62px; border-radius: 16px; background: #F1E6D2; font: 700 30px/62px Rubik, sans-serif; text-align: center; }
 .seq .cur { background: none; border: 3px dashed var(--deep); line-height: 56px; } .seq .done { background: var(--green); color: #fff; }
 
+/* חיבור וחיסור */
+.sums { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.sum-card { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; gap: 8px; padding: 10px 12px; border-radius: 30px; background: var(--card); }
+.ten { width: 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.ten:active:not(:disabled) { transform: none; }
+.ten span { position: relative; height: clamp(50px, 9.6dvh, 86px); display: grid; place-items: center; border-radius: 18px; border: 3px dashed var(--edge); }
+.ten img { width: 82%; height: clamp(36px, 7.4dvh, 66px); object-fit: contain; } .ten .gone img { opacity: .35; }
+.ten svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ten b { position: absolute; bottom: -3px; left: 50%; translate: -50% 0; min-width: 26px; height: 26px; border-radius: 13px; background: var(--ink); color: #fff; font: 700 17px/26px Rubik, sans-serif; text-align: center; }
+.ten .a, .tile.a { background: #FFE3EC; border: 3px solid #F27BA5; } .ten .b, .tile.b { background: #CFE6FA; border: 3px dashed #1F5E9E; }
+.ten .due { border-color: #1F5E9E; animation: tapme .8s 6 alternate; }
+@keyframes tapme { to { box-shadow: 0 0 0 5px #1F5E9E55; } }
+.shut { height: clamp(100px, 18dvh, 170px); object-fit: contain; }
+.tiles { display: flex; align-items: center; justify-content: center; gap: 8px; font: 700 34px/1 Rubik, sans-serif; }
+.tile { width: 58px; height: clamp(52px, 8.6dvh, 74px); display: grid; place-items: center; border-radius: 18px; border: 3px dashed var(--edge); font-size: 40px; }
+.tile.q { background: #FFF1C9; border: 4px solid #B07C12; } .tile.ok { background: var(--green); border: 3px solid #1D5535; color: #fff; }
+.bulb { flex: none; width: 56px; height: 56px; border-radius: 50%; background: #FFE08A; box-shadow: 0 4px 0 #B07C12; display: grid; place-items: center; }
+.sums .pad .ans { height: clamp(50px, 7.6dvh, 66px); } .ans.here { outline: 6px solid var(--green); outline-offset: 1px; }
+.onward { flex: none; display: flex; align-items: center; justify-content: center; gap: 14px; height: 92px; margin: calc((3 * clamp(50px, 7.6dvh, 66px) - 66px) / 2) 0; border-radius: 30px; background: var(--green); box-shadow: 0 6px 0 #1D5535; color: #fff; font: 400 32px var(--round); }
+.packed { display: flex; justify-content: center; gap: 4px; }
+.packed span { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: rgb(255 253 247 / .75); } .packed .now { background: var(--main); } .packed .on { background: var(--card); }
+.packed img { width: 24px; height: 24px; object-fit: contain; }
+.picnic { height: min(100px, 10dvh); }
+
 /* אותיות */
 .letters-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: min(12px, 1.5dvh) 12px; align-content: start; padding: 4px 0 10px; }
 .letter-btn { position: relative; height: clamp(56px, 9.2dvh, 86px); border-radius: 24px; background: var(--card); box-shadow: 0 5px 0 var(--edge); font: 700 42px/1 Rubik, sans-serif; }
@@ -200,6 +229,10 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; }
 .week i { width: 100%; max-width: 34px; margin: 2px 0 4px; border-radius: 8px; background: #E5D9C4; } .week .on { background: var(--main); }
 .lgrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; } .lgrid span { height: 40px; border-radius: 10px; font: 700 22px/40px Rubik, sans-serif; text-align: center; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 15px; } .legend span { display: flex; align-items: center; gap: 6px; } .legend i { width: 18px; height: 18px; border-radius: 6px; }
+.sum-step { padding: 10px 0; border-bottom: 1px solid #EADDC6; } .sum-step > div:first-child { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .sum-step small { color: var(--soft); font-size: 15px; }
+.bar { display: flex; gap: 2px; height: 14px; margin-top: 7px; border-radius: 7px; overflow: hidden; }
+.k-alone { background: #2F7D4F; } .k-pic { background: #8DB9E8; } .k-miss { background: #F2B36B; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px; } .facts span { padding: 6px 14px; border-radius: 14px; background: var(--card); font: 700 21px Rubik, sans-serif; }
 .tag { padding: 3px 12px; border-radius: 12px; font-size: 15px; white-space: nowrap; }
 .lgrid .lv0, .legend .lv0, .tag.lv0 { background: #F1E6D2; color: var(--soft); } .lgrid .lv1, .legend .lv1, .tag.lv1 { background: #F9C9DA; } .lgrid .lv2, .legend .lv2, .tag.lv2 { background: var(--green); color: #fff; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01s !important; } }

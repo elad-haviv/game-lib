@@ -3,8 +3,9 @@ import { ANIMALS, LADDER, SKILL_NAMES, STAGES, plays, type Animal, type Level, t
 import type { Gender } from '../../shared/phrases'
 import { LETTERS } from '../games/letters/data'
 import { ENGLISH } from '../games/letters/english'
-import { GAMES } from '../games'
+import { gamesFor } from '../games'
 import { ApiError, api, type ChildReport, type Overview } from '../lib/api'
+import SumsReport from './SumsReport'
 import Mascot, { ANIMAL_NAMES } from './Mascot'
 import { themeVars } from './kit'
 
@@ -201,10 +202,11 @@ function Report({ c, run }: { c: ChildReport; run: Run }) {
         <p>{c.limitMin ? `אחרי ${minutes(c.limitMin)} הדמות מסיימת את הסיבוב ונפרדת עד מחר. ` : 'בלי הגבלה, רק רואים כמה זמן היה משחק. '}היום: {minutes(Math.floor(c.todaySec / 60))}.</p>
         <LimitChips value={c.limitMin} onPick={(n) => void run(() => api(`/parent/child/${c.id}`, 'PUT', { limitMin: n }))} />
         <h2>משחקים</h2>
-        {GAMES.map((g) => {
+        {gamesFor(c.stage).map((g) => {
           const x = c.games.find((y) => y.game === g.id)
           return <div className="line-item" key={g.id}><span>{g.plain}</span><span>{x ? `${x.rounds === 1 ? 'סיבוב אחד' : `${x.rounds} סיבובים`}, לאחרונה ${new Date(x.last).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}` : 'עוד לא'}</span></div>
         })}
+        {c.stage === 'grade1' && <SumsReport c={c} />}
         <h2>אותיות בעברית</h2>
         <div className="lgrid">{LETTERS.map((l) => <span key={l.char} className={`lv${c.letters[l.char] ?? 0}`}>{l.char}</span>)}</div>
         <h2>אותיות באנגלית</h2>
@@ -213,7 +215,7 @@ function Report({ c, run }: { c: ChildReport; run: Run }) {
         <h2>מספרים</h2>
         {ladder.map((s) => <div className="line-item" key={s}><span>{SKILL_NAMES[s]}</span><Tag lv={c.skills[s] ?? 0} /></div>)}
         <p className="fine">״נוח״ אומר שלפחות 4 מתוך 5 תשובות היו נכונות בניסיון ראשון, בשני ימים שונים.</p>
-        {focus && IDEAS[focus] && <><h2>רעיון לבית</h2><p className="sum">{IDEAS[focus]}</p></>}
+        {focus && IDEAS[focus] && <><h2>רעיון למספרים בבית</h2><p className="sum">{IDEAS[focus]}</p></>}
       </>}
       {edit
         ? <ChildForm init={{ name: c.name, nikud: c.nikudRaw, animal: c.animal, stage: c.stage, gender: c.gender }} onCancel={() => setEdit(false)} onSave={async (v) => { await run(() => api(`/parent/child/${c.id}`, 'PUT', v)); setEdit(false) }} />
