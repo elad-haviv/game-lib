@@ -1,13 +1,12 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { HashRouter } from 'react-router-dom'
-import App from './App'
+import '@fontsource/rubik/hebrew-500.css'
+import '@fontsource/rubik/latin-500.css'
+import '@fontsource/rubik/hebrew-700.css'
+import '@fontsource/rubik/latin-700.css'
+import '@fontsource/varela-round/hebrew-400.css'
+import '@fontsource/varela-round/latin-400.css'
 import './styles.css'
+import App from './App'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <HashRouter>
-      <App />
-    </HashRouter>
-  </StrictMode>,
-)
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

@@ -1,121 +1,90 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ANIMAL_NAMES } from '../../ui/Mascot'
+import Mascot from '../../ui/Mascot'
+import { Talker, usePlay } from '../../ui/kit'
+import { sfx } from '../../lib/audio'
+import type { Animal } from '../../../shared/levels'
 
 type Cell = 'X' | 'O' | ''
-type Mode = 'comp' | '2p'
+type Mode = 'mascot' | 'friend'
+const WIN_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]
+const winLine = (b: Cell[]) => WIN_LINES.find(([a, c, d]) => b[a] && b[a] === b[c] && b[a] === b[d])
+const TURN: Record<Animal, string> = { lady: 'הַתּוֹר שֶׁל הַחִפּוּשִׁית', cow: 'הַתּוֹר שֶׁל הַפָּרָה', ele: 'הַתּוֹר שֶׁל הַפִּילוֹן', duck: 'הַתּוֹר שֶׁל הַבַּרְוָזוֹן' }
 
-const WIN_LINES = [
-  [0, 1, 2], [3, 4, 5], [6, 7, 8],
-  [0, 3, 6], [1, 4, 7], [2, 5, 8],
-  [0, 4, 8], [2, 4, 6],
-]
+function Mark({ c }: { c: Cell }) {
+  return (
+    <svg viewBox="0 0 60 60" aria-hidden="true">
+      {c === 'X' && <path d="M17 17 L43 43 M43 17 L17 43" stroke="#E2524C" strokeWidth="10" strokeLinecap="round" />}
+      {c === 'O' && <circle cx="30" cy="30" r="15" fill="none" stroke="#3B78CC" strokeWidth="9" />}
+    </svg>
+  )
+}
 
 export default function TicTacToe() {
+  const { child, line, tell, event, finish } = usePlay()
   const [mode, setMode] = useState<Mode | null>(null)
   const [board, setBoard] = useState<Cell[]>(Array(9).fill(''))
-  const [turn, setTurn] = useState<Cell>('X')
-  const [winner, setWinner] = useState<{ player: Cell; line: number[] } | null>(null)
-  const [draw, setDraw] = useState(false)
-  const [score, setScore] = useState({ x: 0, o: 0 })
+  const [turn, setTurn] = useState<'X' | 'O'>('X')
+  const over = useRef(false)
+  const win = winLine(board)
 
-  function newRound(m: Mode = mode!) {
-    setMode(m)
-    setBoard(Array(9).fill(''))
-    setTurn('X')
-    setWinner(null)
-    setDraw(false)
-  }
+  useEffect(() => { if (!mode) void tell(['who']) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function findWin(b: Cell[]): { player: Cell; line: number[] } | null {
-    for (const line of WIN_LINES) {
-      const [a, c, d] = line
-      if (b[a] && b[a] === b[c] && b[a] === b[d]) return { player: b[a], line }
+  function put(i: number) {
+    if (over.current || board[i]) return
+    const b = [...board]
+    b[i] = turn
+    setBoard(b)
+    sfx.tap()
+    const w = winLine(b)
+    if (w || b.every(Boolean)) {
+      over.current = true
+      const mine = turn === 'X'
+      if (mode === 'mascot') event({ type: 'ttt', game: 'ttt', key: !w ? 'draw' : mine ? 'won' : 'lost', ok: !!w && mine })
+      setTimeout(() => finish([!w ? 'draw' : mode === 'friend' || mine ? 'won' : 'lost']), 1000)
+      return
     }
-    return null
+    setTurn(turn === 'X' ? 'O' : 'X')
   }
 
-  function play(i: number, b: Cell[], t: Cell) {
-    const nb = [...b]
-    nb[i] = t
-    setBoard(nb)
-    const w = findWin(nb)
-    if (w) {
-      setWinner(w)
-      setScore((s) => (w.player === 'X' ? { ...s, x: s.x + 1 } : { ...s, o: s.o + 1 }))
-    } else if (nb.every((c) => c)) {
-      setDraw(true)
-    } else {
-      setTurn(t === 'X' ? 'O' : 'X')
-    }
-  }
-
-  function onCellClick(i: number) {
-    if (board[i] || winner || draw) return
-    if (mode === 'comp' && turn === 'O') return
-    play(i, board, turn)
-  }
-
+  // הדמות משחקת בנחת: אצל הקטנים בוחרת באקראי, אצל כיתה א' חוסמת לפעמים
   useEffect(() => {
-    if (mode !== 'comp' || turn !== 'O' || winner || draw) return
-    const empty = board.map((v, i) => (v === '' ? i : null)).filter((i) => i !== null) as number[]
-    if (empty.length === 0) return
-    const timer = setTimeout(() => play(empty[Math.floor(Math.random() * empty.length)], board, 'O'), 450)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [turn, mode, board, winner, draw])
+    if (mode !== 'mascot' || over.current) return
+    if (turn === 'X') { if (board.some(Boolean)) void tell(['turn']); return }
+    const t = setTimeout(() => {
+      const free = board.flatMap((c, i) => (c ? [] : [i]))
+      const block = child.stage === 'grade1' && Math.random() < 0.6
+        ? free.find((i) => winLine(board.map((c, j) => (j === i ? 'X' : c)))) : undefined
+      put(block ?? free[Math.floor(Math.random() * free.length)])
+    }, 1000)
+    return () => clearTimeout(t)
+  }, [turn, mode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!mode) {
     return (
-      <div className="mode-card">
-        <button className="vs-comp" onClick={() => newRound('comp')}>🤖 נגד המחשב</button>
-        <button className="two-player" onClick={() => newRound('2p')}>👥 שני שחקנים</button>
-      </div>
+      <>
+        <Talker child={child} line={line} onTap={() => void tell(line)} />
+        <div className="ttt-modes">
+          <button className="mode main" onClick={() => { setMode('mascot'); void tell(['turn']) }}><span className="mode-pic"><Mascot who={child.animal} /></span>{{ lady: 'עִם הַחִפּוּשִׁית', cow: 'עִם הַפָּרָה', ele: 'עִם הַפִּילוֹן', duck: 'עִם הַבַּרְוָזוֹן' }[child.animal]}</button>
+          <button className="mode" onClick={() => { setMode('friend'); void tell(['turn']) }}><span className="mode-pic marks"><Mark c="X" /><Mark c="O" /></span>שְׁנֵי יְלָדִים</button>
+        </div>
+      </>
     )
   }
-
-  const status = winner ? (
-    <span style={{ color: 'var(--win)', fontWeight: 900 }}>{winner.player} ניצח!</span>
-  ) : draw ? (
-    <span style={{ color: '#888' }}>תיקו!</span>
-  ) : (
-    <>תור שחקן <span className={`dot ${turn.toLowerCase()}`} /> {turn}</>
-  )
-
   return (
     <>
-      <div className="status">{status}</div>
-      <div className="score">
-        <span>❌ {score.x}</span>
-        <span>·</span>
-        <span>⭕ {score.o}</span>
-      </div>
-      <div className="board">
-        {board.map((c, i) => (
-          <button
-            key={i}
-            onClick={() => onCellClick(i)}
-            className={`${c ? `filled ${c.toLowerCase()}` : ''} ${winner?.line.includes(i) ? 'win-cell' : ''}`}
-          >
-            {c}
-          </button>
-        ))}
-      </div>
-      <div className="bottom">
-        <button onClick={() => setMode(null)}>🔄 בחירת מצב</button>
-        <button onClick={() => newRound()}>▶ משחק חדש</button>
-      </div>
-      {(winner || draw) && (
-        <div className="modal-overlay" onClick={() => newRound()}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <img src="/mascot.png" alt="" style={{ width: 90, mixBlendMode: 'multiply' }} />
-            <div className="modal-emoji">{winner ? (winner.player === 'X' ? '🎉' : '🤖') : '🤝'}</div>
-            <div className="modal-title">
-              {winner ? `${winner.player} ניצח!` : 'תיקו!'}
-            </div>
-            <div className="modal-score">❌ {score.x} · ⭕ {score.o}</div>
-            <button className="modal-play" onClick={() => newRound()}>▶ שחק שוב</button>
-          </div>
+      <Talker child={child} line={line} onTap={() => void tell(line)} />
+      <div className="ttt">
+        <div className="ttt-board" dir="ltr">
+          {board.map((c, i) => (
+            <button key={i} className={win?.includes(i) ? 'win' : ''} aria-label={`משבצת ${i + 1}, ${c === 'X' ? 'איקס' : c === 'O' ? 'עיגול' : 'ריקה'}`} onClick={() => { if (mode === 'friend' || turn === 'X') put(i) }}><Mark c={c} /></button>
+          ))}
         </div>
-      )}
+        <div className="ttt-turns">
+          <span className={turn === 'X' ? 'on' : ''}><Mark c="X" />{mode === 'friend' ? 'אִיקְס' : 'הַתּוֹר שֶׁלִּי'}</span>
+          <span className={turn === 'O' ? 'on' : ''} title={ANIMAL_NAMES[child.animal]}><Mark c="O" />{mode === 'friend' ? 'עִגּוּל' : TURN[child.animal]}</span>
+        </div>
+      </div>
     </>
   )
 }
