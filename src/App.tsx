@@ -3,7 +3,7 @@ import { ApiError, api, flush, track, type Child, type FamilyState } from './lib
 import { sfx } from './lib/audio'
 import { PRAISE, hush, preload, type Line } from './lib/voice'
 import { ANIMALS, plays } from '../shared/levels'
-import { GAMES } from './games'
+import { GAMES, gamesFor } from './games'
 import Mascot from './ui/Mascot'
 import { MuteButton, PlayCtx, Sheet, Talker, forChild, themeVars, useVoice, type Play } from './ui/kit'
 import Parents from './ui/Parents'
@@ -114,7 +114,7 @@ const timeUp = (c: Child) => c.limitMin > 0 && c.todaySec >= c.limitMin * 60
 
 function Kid({ child, where, setChild }: { child: Child; where?: string; setChild: (c: Child) => void }) {
   if (!plays(child.stage)) return <Little child={child} />
-  const game = GAMES.find((g) => g.id === where)
+  const game = gamesFor(child.stage).find((g) => g.id === where)
   if (where === 'garden') return <Garden child={child} />
   if (game) return <Game key={game.id} child={child} game={game} setChild={setChild} />
   return timeUp(child) ? <Bye child={child} /> : <Home child={child} />
@@ -123,10 +123,11 @@ function Kid({ child, where, setChild }: { child: Child; where?: string; setChil
 function Home({ child }: { child: Child }) {
   const { line, tell } = useVoice(child, [child.animal === 'cow' ? 'hi_cow' : 'hi'])
   const [wave, setWave] = useState(0)
+  const games = gamesFor(child.stage)
   const hello = () => { setWave((w) => w + 1); void tell(['name', child.animal === 'cow' ? 'hi_cow' : 'hi']) }
   useEffect(() => { hello(); preload([...PRAISE, 'again', 'hint', 'show', 'done', 'count', 'trace', 'who', 'turn'], child) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="page home" style={themeVars(child.animal)}>
+    <div className={games.length > 4 ? 'page home five' : 'page home'} style={themeVars(child.animal)}>
       <div className="tint" />
       <div className="top">
         <button className="pill name" onClick={() => go('/')} aria-label="להחליף ילד">
@@ -140,7 +141,7 @@ function Home({ child }: { child: Child }) {
       </div>
       <Talker big child={child} line={line} onTap={hello} wave={wave} />
       <div className="games">
-        {GAMES.map((g) => (
+        {games.map((g) => (
           <button key={g.id} className="game-btn" style={{ background: g.bg, boxShadow: `0 6px 0 ${g.deep}` }} onClick={() => { sfx.tap(); go(`/k/${child.id}/${g.id}`) }}>
             <img src={g.art} alt="" /><span>{g.name}</span>
           </button>
@@ -202,7 +203,7 @@ function Garden({ child }: { child: Child }) {
 
 /** מסגרת משותפת לכל המשחקים: דיבור, מדידת זמן, יציאה, מדבקה וסיום */
 function Game({ child, game, setChild }: { child: Child; game: (typeof GAMES)[number]; setChild: (c: Child) => void }) {
-  const { line, tell } = useVoice(child, [game.id === 'letters' || game.id === 'english' ? 'trace' : game.id === 'ttt' ? 'who' : 'count'])
+  const { line, tell } = useVoice(child, [game.id === 'letters' || game.id === 'english' ? 'trace' : game.id === 'ttt' ? 'who' : game.id === 'sums' ? 'picnic' : 'count'])
   const [round, setRound] = useState(0)
   const [done, setDone] = useState<Line | null>(null)
   const [exit, setExit] = useState(false)
@@ -251,12 +252,13 @@ function Game({ child, game, setChild }: { child: Child; game: (typeof GAMES)[nu
       {done && (
         <Sheet>
           <div className="sheet-pic"><Mascot who={child.animal} talks wave={1} /></div>
-          <h2>{done[0] === 'done' ? 'סִיַּמְנוּ!' : done[0] === 'won' ? 'שָׁלוֹשׁ בְּשׁוּרָה!' : done[0] === 'draw' ? 'תֵּיקוּ!' : 'שִׂחַקְנוּ יָפֶה!'}</h2>
+          <h2>{done[0] === 'done' ? 'סִיַּמְנוּ!' : done[0] === 'done2' ? 'הַפִּיקְנִיק מוּכָן!' : done[0] === 'won' ? 'שָׁלוֹשׁ בְּשׁוּרָה!' : done[0] === 'draw' ? 'תֵּיקוּ!' : 'שִׂחַקְנוּ יָפֶה!'}</h2>
+          {done[0] === 'done2' && <img src="/art/picnic.webp" alt="" className="picnic" />}
           <div className="sticker"><img src={`/art/${stickerAt(child.stickers - 1)}.webp`} alt="" />מַדְבֵּקָה חֲדָשָׁה!</div>
           {timeUp(child)
             ? <button className="btn main" onClick={home}>לְהִתְרָאוֹת</button>
             : <>
-                <button className="btn main" onClick={() => { hush(); setDone(null); setRound(round + 1) }}>עוֹד פַּעַם</button>
+                <button className="btn main" onClick={() => { hush(); setDone(null); setRound(round + 1) }}>{done[0] === 'done2' ? 'עוֹד פִּיקְנִיק' : 'עוֹד פַּעַם'}</button>
                 <button className="btn plain" onClick={home}>מִשְׂחָק אַחֵר</button>
               </>}
         </Sheet>

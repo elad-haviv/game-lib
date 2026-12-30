@@ -43,11 +43,11 @@ export function MuteButton() {
 }
 
 /** הדמות עם הבועה. נגיעה חוזרת על המשפט. */
-export function Talker({ child, line, big, onTap, wave }: { child: Child; line: Line; big?: boolean; onTap: () => void; wave?: number }) {
+export function Talker({ child, line, text = lineText(line, child.gender), big, onTap, wave }: { child: Child; line: Line; text?: string; big?: boolean; onTap: () => void; wave?: number }) {
   return (
-    <button className={big ? 'talker big' : 'talker'} onClick={onTap} aria-label={'לשמוע שוב: ' + lineText(line, child.gender)}>
+    <button className={big ? 'talker big' : 'talker'} onClick={onTap} aria-label={'לשמוע שוב: ' + text}>
       <span className="talker-pic"><Mascot who={child.animal} talks wave={wave} /></span>
-      <span className="bubble">{lineText(line, child.gender)}</span>
+      <span className="bubble">{text}</span>
     </button>
   )
 }
