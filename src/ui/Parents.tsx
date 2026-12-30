@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ANIMALS, LADDER, SKILL_NAMES, STAGES, plays, type Animal, type Level, type Skill, type Stage } from '../../shared/levels'
 import type { Gender } from '../../shared/phrases'
 import { LETTERS } from '../games/letters/data'
+import { ENGLISH } from '../games/letters/english'
 import { GAMES } from '../games'
 import { ApiError, api, type ChildReport, type Overview } from '../lib/api'
 import Mascot, { ANIMAL_NAMES } from './Mascot'
@@ -204,8 +205,10 @@ function Report({ c, run }: { c: ChildReport; run: Run }) {
           const x = c.games.find((y) => y.game === g.id)
           return <div className="line-item" key={g.id}><span>{g.plain}</span><span>{x ? `${x.rounds === 1 ? 'סיבוב אחד' : `${x.rounds} סיבובים`}, לאחרונה ${new Date(x.last).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}` : 'עוד לא'}</span></div>
         })}
-        <h2>אותיות</h2>
+        <h2>אותיות בעברית</h2>
         <div className="lgrid">{LETTERS.map((l) => <span key={l.char} className={`lv${c.letters[l.char] ?? 0}`}>{l.char}</span>)}</div>
+        <h2>אותיות באנגלית</h2>
+        <div className="lgrid" dir="ltr">{ENGLISH.map((l) => <span key={l.char} className={`lv${c.letters[l.char] ?? 0}`}>{l.char}</span>)}</div>
         <div className="legend">{['עוד לא', 'עם עזרה או פעם אחת', 'לבד, לפחות פעמיים'].map((t, i) => <span key={t}><i className={`lv${i}`} />{t}</span>)}</div>
         <h2>מספרים</h2>
         {ladder.map((s) => <div className="line-item" key={s}><span>{SKILL_NAMES[s]}</span><Tag lv={c.skills[s] ?? 0} /></div>)}

@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { LADDER, ROUND, pickRound, skillLevel } from '../shared/levels.ts'
-import { ALL_CLIPS, NUMBER_CLIPS, clipText, numberClips } from '../shared/phrases.ts'
+import { existsSync } from 'node:fs'
+import { ENGLISH } from '../src/games/letters/english.ts'
+import { ALL_CLIPS, NUMBER_CLIPS, clipText, letterClip, numberClips } from '../shared/phrases.ts'
 
 test('numbers are joined from recorded parts', () => {
   assert.deepEqual(numberClips(7), ['n7'])
@@ -51,5 +53,14 @@ test('every skill makes solvable questions', async () => {
     }
     if (q.mode === 'build') assert.ok(q.target >= 1 && q.target <= (s === 'build5' ? 5 : 10))
     if (q.mode === 'order') assert.equal(new Set(q.nums).size, 4)
+  }
+})
+
+test('26 English letters, each with strokes and a recording in both voices', () => {
+  assert.equal(ENGLISH.map((l) => l.char).join(''), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+  for (const l of ENGLISH) {
+    assert.ok(l.strokes.length && l.strokes.every((d) => d.startsWith('M')), l.char)
+    assert.equal(clipText(letterClip(l.char)), l.char)
+    for (const v of ['lady', 'cow']) assert.ok(existsSync(new URL(`../public/voice/${v}/${letterClip(l.char)}.mp3`, import.meta.url)), `${v} ${l.char}`)
   }
 })

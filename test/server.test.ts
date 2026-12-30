@@ -67,11 +67,11 @@ test('children, events, time limit and deletion', async () => {
   await call(`/parent/child/${id}`, 'PUT', { limitMin: 15 })
   const at = Date.now(), ev = (n: number, x: object) => ({ id: `event-${n}-abcdef`, child: id, game: 'math', at, ...x })
   const events = [ev(1, { type: 'time', n: 60 }), ev(2, { type: 'round' }), ev(3, { type: 'letter', key: 'א', ok: true }), ev(4, { type: 'letter', key: 'א', ok: true }),
-    ev(5, { type: 'hack' }), { ...ev(6, { type: 'round' }), child: 999 }]
+    ev(7, { type: 'letter', game: 'english', key: 'A', ok: true }), ev(5, { type: 'hack' }), { ...ev(6, { type: 'round' }), child: 999 }]
   await call('/events', 'POST', { events })
   await call('/events', 'POST', { events }) // שליחה חוזרת לא נספרת פעמיים
   const c = (await call('/state')).json.children[0]
-  assert.deepEqual([c.limitMin, c.todaySec, c.stickers, c.letters['א']], [15, 60, 1, 2])
+  assert.deepEqual([c.limitMin, c.todaySec, c.stickers, c.letters['א'], c.letters.A], [15, 60, 1, 2, 1])
   const o = (await call('/parent/overview')).json
   assert.equal(o.children[0].days.at(-1).min, 1)
   assert.equal(o.children[1].stickers, 0)

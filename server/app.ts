@@ -116,7 +116,7 @@ function week(c: Child) {
 }
 
 const TYPES = ['answer', 'letter', 'ttt', 'round', 'time'] as const
-const GAMES = ['math', 'letters', 'ttt', 'app'] as const
+const GAMES = ['math', 'letters', 'english', 'ttt', 'app'] as const
 function saveEvents(list: unknown) {
   if (!Array.isArray(list) || list.length > 500) throw new Fail(400, 'bad_value')
   const now = Date.now()

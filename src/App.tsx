@@ -143,7 +143,6 @@ function Home({ child }: { child: Child }) {
         {GAMES.map((g) => (
           <button key={g.id} className="game-btn" style={{ background: g.bg, boxShadow: `0 6px 0 ${g.deep}` }} onClick={() => { sfx.tap(); go(`/k/${child.id}/${g.id}`) }}>
             <img src={g.art} alt="" /><span>{g.name}</span>
-            <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="21" fill="#FFFDF7" /><path d="M26 12 L13 21 L26 30 Z" fill="#3A2748" /></svg>
           </button>
         ))}
       </div>
@@ -203,7 +202,7 @@ function Garden({ child }: { child: Child }) {
 
 /** מסגרת משותפת לכל המשחקים: דיבור, מדידת זמן, יציאה, מדבקה וסיום */
 function Game({ child, game, setChild }: { child: Child; game: (typeof GAMES)[number]; setChild: (c: Child) => void }) {
-  const { line, tell } = useVoice(child, [game.id === 'letters' ? 'trace' : game.id === 'ttt' ? 'who' : 'count'])
+  const { line, tell } = useVoice(child, [game.id === 'letters' || game.id === 'english' ? 'trace' : game.id === 'ttt' ? 'who' : 'count'])
   const [round, setRound] = useState(0)
   const [done, setDone] = useState<Line | null>(null)
   const [exit, setExit] = useState(false)

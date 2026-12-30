@@ -74,9 +74,9 @@ export const LETTER_NAMES: Record<string, string> = {
   ל: 'לָמֶד', מ: 'מֵם', נ: 'נוּן', ס: 'סָמֶךְ', ע: 'עַיִן', פ: 'פֵּא', צ: 'צָדִי', ק: 'קוּף', ר: 'רֵישׁ', ש: 'שִׁין', ת: 'תָּו',
   ך: 'כָּף סוֹפִית', ם: 'מֵם סוֹפִית', ן: 'נוּן סוֹפִית', ף: 'פֵּא סוֹפִית', ץ: 'צָדִי סוֹפִית',
 }
-/** שם קובץ באותיות לטיניות לכל אות, לפי מקומה באלף-בית */
-export const letterClip = (ch: string) => `l${ch.charCodeAt(0) - 0x5d0}`
-const LETTER_CLIPS = Object.fromEntries(Object.entries(LETTER_NAMES).map(([c, t]) => [letterClip(c), t]))
+/** שם קובץ באותיות לטיניות: l0 עד l26 לפי האלף-בית בעברית, eA עד eZ באנגלית */
+export const letterClip = (ch: string) => (/[A-Z]/.test(ch) ? `e${ch}` : `l${ch.charCodeAt(0) - 0x5d0}`)
+const LETTER_CLIPS = Object.fromEntries([...Object.entries(LETTER_NAMES), ...[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => [c, c])].map(([c, t]) => [letterClip(c), t]))
 
 /** הטקסט של הקלטה לפי מזהה, או undefined אם אין מזהה כזה. */
 export function clipText(id: string, g: Gender = 'f'): string | undefined {
