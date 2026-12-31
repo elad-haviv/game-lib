@@ -5,6 +5,8 @@ import { extname, join, normalize } from 'node:path'
 import { db, dayOf, getSetting, setSetting } from './db.ts'
 import { speech } from './tts.ts'
 import { addReading, endReading, markReading, readingAudio, readingState } from './reading.ts'
+import { allPages, dropPage, livePages, pageOf, pageSpeech, renew, savePage, scanPage, showPage, voices } from './pages.ts'
+import { parseRead } from '../shared/page.ts'
 import { SENTENCES } from '../shared/reading.ts'
 import { ANIMALS, LADDER, STAGES, plays, skillLevel, type Level, type Skill, type Stage } from '../shared/levels.ts'
 import { KEEP, parseSum, type SumAnswer } from '../shared/sums.ts'
@@ -107,11 +109,13 @@ export function progress(c: Child) {
       seen.set(x.step, (seen.get(x.step) ?? 0) + 1)
       return seen.get(x.step)! <= KEEP
     }).reverse() as SumAnswer[]
+  const reading = (db.prepare("SELECT key, ok, day FROM events WHERE child_id = ? AND game = 'reading' AND key <> '' ORDER BY at DESC, rowid DESC LIMIT 400").all(c.id) as { key: string; ok: number; day: string }[])
+    .map((r) => parseRead(r.key, !!r.ok, r.day)).filter((x) => x !== null).reverse()
   const letters: Record<string, Level> = {}
   for (const [k, v] of by) if (k.startsWith('letter:')) letters[k.slice(7)] = v.filter((x) => x.ok).length >= 2 ? 2 : 1
   const sum = (sql: string, ...a: (string | number)[]) => Number((db.prepare(sql).get(...a) as { v: number | null }).v ?? 0)
   return {
-    skills, letters, sums,
+    skills, letters, sums, reading,
     tttWins: (by.get('ttt:won') ?? []).length,
     stickers: sum("SELECT COUNT(*) v FROM events WHERE child_id = ? AND type = 'round'", c.id),
     todaySec: sum("SELECT SUM(n) v FROM events WHERE child_id = ? AND type = 'time' AND day = ?", c.id, today),
@@ -131,7 +135,7 @@ function week(c: Child) {
 }
 
 const TYPES = ['answer', 'letter', 'ttt', 'round', 'time'] as const
-const GAMES = ['math', 'sums', 'letters', 'english', 'ttt', 'app'] as const
+const GAMES = ['math', 'sums', 'letters', 'english', 'ttt', 'reading', 'app'] as const
 function saveEvents(list: unknown) {
   if (!Array.isArray(list) || list.length > 500) throw new Fail(400, 'bad_value')
   const now = Date.now()
@@ -143,7 +147,7 @@ function saveEvents(list: unknown) {
       // אירוע פגום או של ילד שנמחק נזרק, כדי שלא יתקע את התור בטלפון לנצח
       if (!e || typeof e.id !== 'string' || !/^[\w-]{8,64}$/.test(e.id) || !known.has(e.child as number)) continue
       if (!TYPES.includes(e.type as 'time') || !GAMES.includes(e.game as 'app')) continue
-      const key = typeof e.key === 'string' ? e.key.slice(0, 20) : ''
+      const key = typeof e.key === 'string' ? e.key.slice(0, 40) : ''
       const n = Number.isFinite(e.n) ? Math.max(0, Math.min(e.type === 'time' ? 120 : 1000, Math.round(e.n as number))) : 0
       const at = Number.isFinite(e.at) && (e.at as number) > now - 30 * 86_400_000 && (e.at as number) < now + 60_000 ? Math.round(e.at as number) : now
       ins.run(e.id, e.child as number, e.type as string, e.game as string, key, e.ok ? 1 : 0, n, at, dayOf(at))
@@ -190,6 +194,14 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string, q: U
     if (!wav) throw new Fail(503, 'no_speech')
     res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': wav.length, 'cache-control': 'private, max-age=86400' })
     res.end(wav)
+    return
+  }
+  if (path === '/read' && m === 'GET') return { pages: livePages() }
+  const rc = /^\/read\/(\d+)\/(\d+)$/.exec(path)
+  if (rc && m === 'GET') {
+    const p = pageOf(Number(rc[1])), wav = p && await pageSpeech(p, Number(rc[2]), oneOf(q.get('who') ?? 'lady', ANIMALS))
+    if (!wav) throw new Fail(p ? 503 : 404, 'no_speech')
+    res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': wav.length, 'cache-control': 'private, max-age=604800' }).end(wav)
     return
   }
   const open = () => db.prepare('UPDATE devices SET parent_until = ? WHERE id = ?').run(Date.now() + PARENT_MS, dev.id)
@@ -242,6 +254,34 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string, q: U
     }
   }
   if (id && path.startsWith('/parent/device/') && m === 'DELETE') { db.prepare('DELETE FROM devices WHERE id = ?').run(Number(id)); return { ok: true } }
+
+  // דפי הקריאה. ההוספה ארוכה, ולכן כל צעד מאריך את הכניסה.
+  if (path.startsWith('/parent/pages')) {
+    open()
+    const list = () => ({ pages: allPages().map((p) => ({ ...p, voices: voices(p) })) })
+    if (path === '/parent/pages' && m === 'GET') return list()
+    if (path === '/parent/pages/scan' && m === 'POST') {
+      if (req.headers['content-type'] !== 'image/jpeg') throw new Fail(415, 'jpeg_only')
+      const img = await bytes(req, 4_000_000)
+      if (img.length < 500 || img[0] !== 0xff || img[1] !== 0xd8) throw new Fail(400, 'bad_value')
+      const p = await scanPage(img)
+      if (p === 'limit') throw new Fail(429, 'scan_limit')
+      if (!p) throw new Fail(502, 'scan_failed')
+      return { page: p }
+    }
+    if (path === '/parent/pages' && m === 'POST') {
+      const p = savePage(await body(req))
+      if (!p) throw new Fail(400, 'bad_page')
+      return { ...list(), id: p.id }
+    }
+    const pm = /^\/parent\/pages\/(\d+)(?:\/(show|voice))?$/.exec(path), p = pm && pageOf(Number(pm[1]))
+    if (!p) throw new Fail(404, 'no_page')
+    if (pm[2] === 'show' && m === 'POST') { showPage(p.id, !!(await body(req)).live); return list() }
+    if (pm[2] === 'voice' && m === 'POST') { if (!renew(p, Number((await body(req)).n))) throw new Fail(400, 'bad_value'); return list() }
+    if (!pm[2] && m === 'PUT') { if (!savePage(await body(req), p.id)) throw new Fail(400, 'bad_page'); return list() }
+    if (!pm[2] && m === 'DELETE') { dropPage(p.id); return list() }
+    throw new Fail(404, 'not_found')
+  }
 
   // בדיקת ההקשבה, זמני
   if (path === '/parent/reading' && m === 'GET') return readingState()

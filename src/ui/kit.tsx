@@ -21,7 +21,7 @@ export interface Play {
   tell: (l: Line) => Promise<void>
   event: (e: Omit<GameEvent, 'child'>) => void
   /** סוף סיבוב: מדבקה, מסך סיום, ואם נגמר הזמן נפרדים */
-  finish: (line?: Line) => void
+  finish: (line?: Line, key?: string) => void
 }
 export const PlayCtx = createContext<Play>(null!)
 export const usePlay = () => useContext(PlayCtx)

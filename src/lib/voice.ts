@@ -36,8 +36,11 @@ function load(url: string, ms: number): Promise<AudioBuffer | null> {
 
 const recorded = (id: string, s: Speaker) =>
   RECORDED.includes(s.animal) && id !== 'name' && !(s.gender === 'm' && isGendered(id)) && !(s.animal === 'cow' && id === 'hi') && !(s.animal === 'lady' && id === 'hi_cow')
+/** קולות של דפי הקריאה: לא קבצים קבועים אלא טקסט שמוקלט בשרת */
+const own = new Map<string, { url: string; text: string }>()
+export function addClips(list: { id: string; url: string; text: string }[]) { for (const c of list) own.set(c.id, c) }
 const clip = (id: string, s: Speaker) =>
-  recorded(id, s) ? load(`/voice/${s.animal}/${id}.mp3`, 5000) : load(`/api/say/${id}?who=${s.animal}&child=${s.id}`, id === 'name' ? 3000 : 1800)
+  own.has(id) ? load(`${own.get(id)!.url}&who=${s.animal}`, 6000) : recorded(id, s) ? load(`/voice/${s.animal}/${id}.mp3`, 5000) : load(`/api/say/${id}?who=${s.animal}&child=${s.id}`, id === 'name' ? 3000 : 1800)
 
 let turn = 0
 let node: AudioBufferSourceNode | null = null
@@ -85,7 +88,7 @@ export async function say(line: Line, s: Speaker): Promise<void> {
     if (me !== turn) return
     if (b) await playBuffer(b, me)
     else if (ids[i] !== 'name') {
-      const text = clipText(ids[i], s.gender) ?? ''
+      const text = own.get(ids[i])?.text ?? clipText(ids[i], s.gender) ?? ''
       talking = true
       deviceSpeak(text)
       await wait(500 + text.replace(/[\u05b0-\u05c7]/g, '').length * 85)
@@ -114,7 +117,7 @@ function playBuffer(b: AudioBuffer, me: number) {
 
 /** טוען מראש את מה שעומדים לומר */
 export function preload(ids: string[], s: Speaker) {
-  for (const id of ids) if (recorded(id, s)) void clip(id, s)
+  for (const id of ids) if (own.has(id) || recorded(id, s)) void clip(id, s)
 }
 export const PRAISE = ['right1', 'right2', 'right3']
 export const phraseIds = Object.keys(PHRASES)

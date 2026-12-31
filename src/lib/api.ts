@@ -1,10 +1,11 @@
 import type { Animal, Level, Levels, Stage } from '../../shared/levels'
 import type { SumAnswer } from '../../shared/sums'
+import type { ReadAnswer } from '../../shared/page'
 import type { Gender } from '../../shared/phrases'
 
 export interface Child {
   id: number; name: string; nikud: string; animal: Animal; stage: Stage; gender: Gender; limitMin: number
-  skills: Levels; letters: Record<string, Level>; tttWins: number; sums: SumAnswer[]; stickers: number; todaySec: number
+  skills: Levels; letters: Record<string, Level>; tttWins: number; sums: SumAnswer[]; reading: ReadAnswer[]; stickers: number; todaySec: number
 }
 export interface FamilyState { children: Child[]; pinSet: boolean; today: string }
 export interface ChildReport extends Child {
@@ -31,7 +32,7 @@ export async function api<T = { ok: true }>(path: string, method = 'GET', body?:
 
 // ───────── תור אירועים ─────────
 // נשמר בטלפון ונשלח כשיש רשת. לכל אירוע מזהה משלו, ולכן שליחה כפולה לא נספרת פעמיים.
-export interface GameEvent { child: number; type: 'answer' | 'letter' | 'ttt' | 'round' | 'time'; game: 'math' | 'sums' | 'letters' | 'english' | 'ttt' | 'app'; key?: string; ok?: boolean; n?: number }
+export interface GameEvent { child: number; type: 'answer' | 'letter' | 'ttt' | 'round' | 'time'; game: 'math' | 'sums' | 'letters' | 'english' | 'ttt' | 'reading' | 'app'; key?: string; ok?: boolean; n?: number }
 type Queued = GameEvent & { id: string; at: number }
 const KEY = 'game-lib-queue'
 const read = (): Queued[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') } catch { return [] } }
