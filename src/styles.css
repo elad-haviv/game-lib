@@ -236,3 +236,6 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; }
 .tag { padding: 3px 12px; border-radius: 12px; font-size: 15px; white-space: nowrap; }
 .lgrid .lv0, .legend .lv0, .tag.lv0 { background: #F1E6D2; color: var(--soft); } .lgrid .lv1, .legend .lv1, .tag.lv1 { background: #F9C9DA; } .lgrid .lv2, .legend .lv2, .tag.lv2 { background: var(--green); color: #fff; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01s !important; } }
+.read-line { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 10px 0; padding: 26px 14px; border-radius: 26px; background: var(--card); font: 500 38px/1.5 Rubik, sans-serif; text-align: center; }
+.read-line button { padding: 0 12px; border-radius: 16px; background: #F1E6D2; } .read-line .bad { background: #A3241D; color: #fff; text-decoration: line-through; }
+.parents .btn.main { background: #2F7D4F; color: #fff; box-shadow: none; } .parents .btn.rec { background: #A3241D; }

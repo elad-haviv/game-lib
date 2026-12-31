@@ -4,6 +4,7 @@
 
 let ctx: AudioContext | null = null
 let unlocked = false
+let recording = false
 let heVoice: SpeechSynthesisVoice | null = null
 let keep: SpeechSynthesisUtterance | null = null // שמירת הפניה — Safari זורק הקראות שנאספו בזבל
 
@@ -37,7 +38,7 @@ export function unlockAudio() {
   try {
     // iOS 17+: שמע אתר כ"ניגון מדיה" — לא מושפע ממתג השקט
     const nav = navigator as Navigator & { audioSession?: { type: string } }
-    if (nav.audioSession) nav.audioSession.type = 'playback'
+    if (nav.audioSession) nav.audioSession.type = recording ? 'play-and-record' : 'playback'
   } catch { /* */ }
   try {
     ctx ??= new AudioContext()
@@ -69,6 +70,9 @@ export function unlockAudio() {
     }
   } catch { /* */ }
 }
+
+/** בזמן הקלטה באייפון השמע חייב להיות במצב שמאפשר מיקרופון */
+export function setRecording(on: boolean) { recording = on; unlockAudio() }
 
 // פתיחה אוטומטית בנגיעה הראשונה בכל מקום בדף
 if (typeof window !== 'undefined') {

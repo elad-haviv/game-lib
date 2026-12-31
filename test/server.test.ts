@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
@@ -16,6 +16,14 @@ const tts = createServer(async (req, res) => {
   spoken.push(JSON.parse(s).input)
   res.end(Buffer.from('RIFF-fake-wav'))
 })
+const sent: { model: string; provider: object; input_audio: { data: string } }[] = []
+let sttFails = false
+const stt = createServer(async (req, res) => {
+  let s = ''
+  for await (const c of req) s += c
+  sent.push(JSON.parse(s))
+  res.writeHead(sttFails ? 500 : 200, { 'content-type': 'application/json' }).end(JSON.stringify({ text: 'ה-כ-לב רץ בים' }))
+})
 let base = '', cookie = ''
 let app: typeof import('../server/app.ts').app
 let dbm: typeof import('../server/db.ts')
@@ -26,12 +34,14 @@ const call = async (path: string, method = 'GET', body?: unknown, extra: Record<
 before(async () => {
   await new Promise<void>((r) => tts.listen(0, r))
   process.env.TTS_URL = `http://127.0.0.1:${(tts.address() as AddressInfo).port}`
+  await new Promise<void>((r) => stt.listen(0, r))
+  process.env.STT_URL = `http://127.0.0.1:${(stt.address() as AddressInfo).port}`
   app = (await import('../server/app.ts')).app
   dbm = await import('../server/db.ts')
   await new Promise<void>((r) => app.listen(0, r))
   base = `http://127.0.0.1:${(app.address() as AddressInfo).port}/api`
 })
-after(() => { app.close(); tts.close(); app.closeAllConnections(); tts.closeAllConnections() })
+after(() => { app.close(); tts.close(); stt.close(); app.closeAllConnections(); tts.closeAllConnections(); stt.closeAllConnections() })
 
 test('nothing is readable before pairing', async () => {
   for (const p of ['/state', '/parent/overview', '/say/right1']) assert.equal((await call(p)).status, 401)
@@ -94,6 +104,50 @@ test('speech takes phrase ids only and records each one once', async () => {
   const id = (await call('/state')).json.children[0].id
   assert.equal((await call(`/say/name?who=cow&child=${id}`)).status, 200)
   assert.match(spoken[1], /Test/)
+})
+
+test('the reading check: one recording per sentence, marks, totals, and nothing left after deletion', async () => {
+  const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(2000)])
+  const post = (n: number, b: Buffer | string, type = 'audio/wav') => fetch(`${base}/parent/reading/${n}`, { method: 'POST', headers: { cookie, 'content-type': type }, body: new Uint8Array(Buffer.from(b)) })
+  await call('/parent/close', 'POST', {})
+  assert.equal((await post(0, wav)).status, 403)
+  await call('/parent/login', 'POST', { pin: '123456' })
+  assert.equal((await post(0, 'nope')).status, 400)
+  assert.equal((await post(0, '{}', 'application/json')).status, 409, 'nothing to retry')
+  assert.equal(sent.length, 0)
+  assert.equal((await post(0, wav)).status, 200)
+  assert.equal((await post(0, wav)).status, 409, 'a sentence is sent once')
+  assert.equal(sent.length, 1)
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['input_audio', 'language', 'model', 'provider'])
+  assert.deepEqual(sent[0].provider, { only: ['deepinfra'], allow_fallbacks: false, zdr: true, data_collection: 'deny' })
+  sttFails = true
+  assert.equal((await (await post(1, wav)).json()).items[1].heard, null)
+  sttFails = false
+  assert.equal(typeof (await (await post(1, '{}', 'application/json')).json()).items[1].heard, 'string')
+  assert.equal((await call('/parent/reading/0')).status, 200)
+  assert.equal((await call('/parent/reading/0', 'PUT', { wrong: [9] })).status, 400)
+  const { totals } = (await call('/parent/reading/0', 'PUT', { wrong: [2] })).json
+  assert.deepEqual(totals, { right: 2, rightHeard: 2, wrong: 1, wrongCaught: 1, sentences: 1 })
+  const { purgeReading } = await import('../server/reading.ts')
+  purgeReading()
+  assert.ok(existsSync(join(dir, 'reading', '0.wav')))
+  purgeReading(Date.now() + 8 * 86_400_000)
+  assert.ok(!existsSync(join(dir, 'reading')))
+  const end = (await call('/parent/reading')).json
+  assert.deepEqual([end.closed, end.totals], [true, totals])
+  assert.equal((await post(2, wav)).status, 409, 'the check is over')
+})
+
+test('heard words: syllables, glued words, restarts, skips and mistakes', async () => {
+  const { SENTENCES, heardWords } = await import('../shared/reading.ts')
+  const h = (t: string) => heardWords(SENTENCES[0], t).map(Number).join('')
+  assert.equal(h('הכלב רץ בגן.'), '111')
+  assert.equal(h('ה-כ-לב-רץ-בגן'), '111')
+  assert.equal(h('הכ, הכ, הכלברץ בגן'), '111')
+  assert.equal(h('הכלב בגן'), '101')
+  assert.equal(h('הכלב רץ בגינה'), '110')
+  assert.equal(h(''), '000')
+  for (const s of SENTENCES) assert.ok(heardWords(s, s).every(Boolean), s)
 })
 
 test('backup is written once a day and a device can be removed', async () => {

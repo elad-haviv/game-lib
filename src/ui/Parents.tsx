@@ -6,6 +6,7 @@ import { ENGLISH } from '../games/letters/english'
 import { gamesFor } from '../games'
 import { ApiError, api, type ChildReport, type Overview } from '../lib/api'
 import SumsReport from './SumsReport'
+import ReadingCheck from './ReadingCheck'
 import Mascot, { ANIMAL_NAMES } from './Mascot'
 import { themeVars } from './kit'
 
@@ -27,7 +28,7 @@ const IDEAS: Partial<Record<Skill, string>> = {
 const minutes = (n: number) => (n === 1 ? 'דקה אחת' : `${n} דקות`)
 const errText = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'אזור ההורים נסגר. צריך להקליד את הקוד שוב.' : 'השמירה לא הצליחה. נסו שוב.')
 
-export default function Parents({ pinSet, child, onChange }: { pinSet: boolean; child: number; onChange: () => Promise<void> }) {
+export default function Parents({ pinSet, child, check, onChange }: { pinSet: boolean; child: number; check: boolean; onChange: () => Promise<void> }) {
   const [data, setData] = useState<Overview | null>(null)
   const [locked, setLocked] = useState(false)
   const [msg, setMsg] = useState('')
@@ -47,9 +48,9 @@ export default function Parents({ pinSet, child, onChange }: { pinSet: boolean; 
   if (!data) return <div className="page parents"><p role="status">{msg || 'טוען...'}</p></div>
   const c = data.children.find((x) => x.id === child)
   return (
-    <div className="page parents" key={child}>
+    <div className="page parents" key={check ? 'reading' : child}>
       {msg && <p className="error" role="alert">{msg}</p>}
-      {c ? <Report c={c} run={run} /> : <Main data={data} run={run} leave={leave} />}
+      {check ? <ReadingCheck onLocked={() => setLocked(true)} /> : c ? <Report c={c} run={run} /> : <Main data={data} run={run} leave={leave} />}
     </div>
   )
 }
@@ -131,6 +132,11 @@ function Main({ data, run, leave }: { data: Overview; run: Run; leave: () => voi
         </section>
       )}
       <section className="panel">
+        <h2>בדיקת הקשבה לקריאה</h2>
+        <p>עשרה משפטים קצרים, כדי לבדוק אם האפליקציה מבינה קריאה בקול.</p>
+        <button className="btn plain" onClick={() => { location.hash = '/parents/reading' }}>לבדיקה</button>
+      </section>
+      <section className="panel">
         <h2>מכשירים מחוברים</h2>
         {data.devices.map((d) => (
           <div className="line-item" key={d.id}><span>{d.label}{d.me && ' (המכשיר הזה)'}<small>שימוש אחרון: {d.seen.split('-').reverse().join('.')}</small></span>{!d.me && <Confirm label="ניתוק" ask="לנתק?" onYes={() => void run(() => api(`/parent/device/${d.id}`, 'DELETE'))} />}</div>
@@ -154,7 +160,7 @@ function ChangePin({ run }: { run: Run }) {
 }
 
 /** כפתור שמבקש אישור נוסף לפני פעולה שאי אפשר לבטל */
-function Confirm({ label, ask, onYes }: { label: string; ask: string; onYes: () => void }) {
+export function Confirm({ label, ask, onYes }: { label: string; ask: string; onYes: () => void }) {
   const [sure, setSure] = useState(false)
   return sure
     ? <span className="confirm">{ask}<button className="small danger" onClick={() => { setSure(false); onYes() }}>כן</button><button className="small" onClick={() => setSure(false)}>לא</button></span>

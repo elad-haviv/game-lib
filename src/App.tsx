@@ -44,7 +44,7 @@ export default function App() {
   let body
   if (err === 'pair') body = <Pair onDone={reload} />
   else if (!fam) body = err ? <Offline retry={reload} /> : <div className="page center"><div className="load-pic"><Mascot who="lady" /></div></div>
-  else if (route[0] === 'parents') body = <Parents pinSet={fam.pinSet} child={Number(route[1]) || 0} onChange={reload} />
+  else if (route[0] === 'parents') body = <Parents pinSet={fam.pinSet} child={Number(route[1]) || 0} check={route[1] === 'reading'} onChange={reload} />
   else {
     const c = route[0] === 'k' ? fam.children.find((x) => x.id === Number(route[1])) : undefined
     body = c ? <Kid key={c.id} child={c} where={route[2]} setChild={(n) => setFam((s) => s && { ...s, children: s.children.map((x) => (x.id === n.id ? n : x)) })} /> : <Who fam={fam} />
