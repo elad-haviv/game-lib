@@ -1,10 +1,11 @@
 import { app } from './app.ts'
 import { backup, db } from './db.ts'
+import { purgeReading } from './reading.ts'
 
 const port = Number(process.env.PORT ?? 3000)
 app.listen(port, () => console.log(`game-lib on ${port}`))
 
-const safeBackup = () => { try { backup() } catch (e) { console.error('backup', e) } }
+const safeBackup = () => { try { backup() } catch (e) { console.error('backup', e) } try { purgeReading() } catch (e) { console.error('reading', e) } }
 safeBackup()
 setInterval(safeBackup, 3600_000)
 

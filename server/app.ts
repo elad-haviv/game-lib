@@ -4,6 +4,8 @@ import { createReadStream, statSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
 import { db, dayOf, getSetting, setSetting } from './db.ts'
 import { speech } from './tts.ts'
+import { addReading, endReading, markReading, readingAudio, readingState } from './reading.ts'
+import { SENTENCES } from '../shared/reading.ts'
 import { ANIMALS, LADDER, STAGES, plays, skillLevel, type Level, type Skill, type Stage } from '../shared/levels.ts'
 import { KEEP, parseSum, type SumAnswer } from '../shared/sums.ts'
 import { clipText, type Gender } from '../shared/phrases.ts'
@@ -34,17 +36,21 @@ function guard(name: string, check: () => boolean) {
   throw new Fail(403, 'wrong')
 }
 
-async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
-  if (!req.headers['content-type']?.startsWith('application/json')) throw new Fail(415, 'json_only')
+async function bytes(req: IncomingMessage, max: number): Promise<Buffer> {
   const parts: Buffer[] = []
   let size = 0
   for await (const c of req) {
     size += (c as Buffer).length
-    if (size > 300_000) throw new Fail(413, 'too_big')
+    if (size > max) throw new Fail(413, 'too_big')
     parts.push(c as Buffer)
   }
+  return Buffer.concat(parts)
+}
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!req.headers['content-type']?.startsWith('application/json')) throw new Fail(415, 'json_only')
+  const raw = await bytes(req, 300_000)
   let v: unknown
-  try { v = JSON.parse(Buffer.concat(parts).toString()) } catch { throw new Fail(400, 'bad_json') }
+  try { v = JSON.parse(raw.toString()) } catch { throw new Fail(400, 'bad_json') }
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Fail(400, 'bad_json')
   return v as Record<string, unknown>
 }
@@ -236,6 +242,34 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string, q: U
     }
   }
   if (id && path.startsWith('/parent/device/') && m === 'DELETE') { db.prepare('DELETE FROM devices WHERE id = ?').run(Number(id)); return { ok: true } }
+
+  // בדיקת ההקשבה, זמני
+  if (path === '/parent/reading' && m === 'GET') return readingState()
+  if (path === '/parent/reading' && m === 'DELETE') { endReading(); return readingState() }
+  const rd = /^\/parent\/reading\/(\d)$/.exec(path)?.[1], n = Number(rd)
+  if (rd && n < SENTENCES.length) {
+    if (m === 'GET') {
+      const wav = readingAudio(n)
+      if (!wav) throw new Fail(404, 'no_recording')
+      res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': wav.length, 'cache-control': 'no-store' }).end(wav)
+      return
+    }
+    open() // הבדיקה ארוכה, ולכן כל צעד מאריך את הכניסה ברבע שעה
+    if (m === 'POST') {
+      let wav: Buffer | undefined
+      if (req.headers['content-type'] === 'audio/wav') {
+        wav = await bytes(req, 1_500_000)
+        if (wav.length < 1000 || wav.subarray(0, 4).toString() !== 'RIFF') throw new Fail(400, 'bad_value')
+      } else await body(req) // בקשת JSON ריקה: לנסות שוב לזהות הקלטה שמורה
+      const r = await addReading(n, wav)
+      if (r !== 'ok') throw new Fail(409, r)
+      return readingState()
+    }
+    if (m === 'PUT') {
+      if (!markReading(n, (await body(req)).wrong)) throw new Fail(400, 'bad_value')
+      return readingState()
+    }
+  }
   throw new Fail(404, 'not_found')
 }
 
