@@ -7,6 +7,8 @@ import { gamesFor } from '../games'
 import { ApiError, api, type ChildReport, type Overview } from '../lib/api'
 import SumsReport from './SumsReport'
 import ReadingCheck from './ReadingCheck'
+import ReadingReport from './ReadingReport'
+import Pages from './Pages'
 import Mascot, { ANIMAL_NAMES } from './Mascot'
 import { themeVars } from './kit'
 
@@ -28,7 +30,7 @@ const IDEAS: Partial<Record<Skill, string>> = {
 const minutes = (n: number) => (n === 1 ? 'דקה אחת' : `${n} דקות`)
 const errText = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'אזור ההורים נסגר. צריך להקליד את הקוד שוב.' : 'השמירה לא הצליחה. נסו שוב.')
 
-export default function Parents({ pinSet, child, check, onChange }: { pinSet: boolean; child: number; check: boolean; onChange: () => Promise<void> }) {
+export default function Parents({ pinSet, child, check, pages, onChange }: { pinSet: boolean; child: number; check: boolean; pages: string; onChange: () => Promise<void> }) {
   const [data, setData] = useState<Overview | null>(null)
   const [locked, setLocked] = useState(false)
   const [msg, setMsg] = useState('')
@@ -38,6 +40,7 @@ export default function Parents({ pinSet, child, check, onChange }: { pinSet: bo
     }
   }, [])
   useEffect(() => { void load() }, [load])
+  const lock = useCallback(() => setLocked(true), [])
   const run = async (f: () => Promise<unknown>) => {
     setMsg('')
     try { await f(); await load(); void onChange() } catch (e) { setMsg(errText(e)); if (e instanceof ApiError && e.status === 403) setLocked(true) }
@@ -48,9 +51,9 @@ export default function Parents({ pinSet, child, check, onChange }: { pinSet: bo
   if (!data) return <div className="page parents"><p role="status">{msg || 'טוען...'}</p></div>
   const c = data.children.find((x) => x.id === child)
   return (
-    <div className="page parents" key={check ? 'reading' : child}>
+    <div className="page parents" key={check ? 'reading' : pages ? 'pages' : child}>
       {msg && <p className="error" role="alert">{msg}</p>}
-      {check ? <ReadingCheck onLocked={() => setLocked(true)} /> : c ? <Report c={c} run={run} /> : <Main data={data} run={run} leave={leave} />}
+      {check ? <ReadingCheck onLocked={lock} /> : pages ? <Pages at={pages} who={data.children.find((x) => x.stage === 'grade1')?.animal ?? 'lady'} onLocked={lock} /> : c ? <Report c={c} run={run} /> : <Main data={data} run={run} leave={leave} />}
     </div>
   )
 }
@@ -132,6 +135,11 @@ function Main({ data, run, leave }: { data: Overview; run: Run; leave: () => voi
         </section>
       )}
       <section className="panel">
+        <h2>דפי קריאה</h2>
+        <p>מצלמים את הדף השבועי, בודקים את הניקוד, והוא הופך למשחק של כיתה א'.</p>
+        <button className="btn plain" onClick={() => { location.hash = '/parents/pages' }}>הוספה ועריכה</button>
+      </section>
+      <section className="panel">
         <h2>בדיקת הקשבה לקריאה</h2>
         <p>עשרה משפטים קצרים, כדי לבדוק אם האפליקציה מבינה קריאה בקול.</p>
         <button className="btn plain" onClick={() => { location.hash = '/parents/reading' }}>לבדיקה</button>
@@ -212,7 +220,7 @@ function Report({ c, run }: { c: ChildReport; run: Run }) {
           const x = c.games.find((y) => y.game === g.id)
           return <div className="line-item" key={g.id}><span>{g.plain}</span><span>{x ? `${x.rounds === 1 ? 'סיבוב אחד' : `${x.rounds} סיבובים`}, לאחרונה ${new Date(x.last).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}` : 'עוד לא'}</span></div>
         })}
-        {c.stage === 'grade1' && <SumsReport c={c} />}
+        {c.stage === 'grade1' && <><ReadingReport c={c} /><SumsReport c={c} /></>}
         <h2>אותיות בעברית</h2>
         <div className="lgrid">{LETTERS.map((l) => <span key={l.char} className={`lv${c.letters[l.char] ?? 0}`}>{l.char}</span>)}</div>
         <h2>אותיות באנגלית</h2>

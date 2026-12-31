@@ -44,7 +44,7 @@ export default function App() {
   let body
   if (err === 'pair') body = <Pair onDone={reload} />
   else if (!fam) body = err ? <Offline retry={reload} /> : <div className="page center"><div className="load-pic"><Mascot who="lady" /></div></div>
-  else if (route[0] === 'parents') body = <Parents pinSet={fam.pinSet} child={Number(route[1]) || 0} check={route[1] === 'reading'} onChange={reload} />
+  else if (route[0] === 'parents') body = <Parents pinSet={fam.pinSet} child={Number(route[1]) || 0} check={route[1] === 'reading'} pages={route[1] === 'pages' ? route[2] ?? 'list' : ''} onChange={reload} />
   else {
     const c = route[0] === 'k' ? fam.children.find((x) => x.id === Number(route[1])) : undefined
     body = c ? <Kid key={c.id} child={c} where={route[2]} setChild={(n) => setFam((s) => s && { ...s, children: s.children.map((x) => (x.id === n.id ? n : x)) })} /> : <Who fam={fam} />
@@ -127,7 +127,7 @@ function Home({ child }: { child: Child }) {
   const hello = () => { setWave((w) => w + 1); void tell(['name', child.animal === 'cow' ? 'hi_cow' : 'hi']) }
   useEffect(() => { hello(); preload([...PRAISE, 'again', 'hint', 'show', 'done', 'count', 'trace', 'who', 'turn'], child) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className={games.length > 4 ? 'page home five' : 'page home'} style={themeVars(child.animal)}>
+    <div className={games.length > 5 ? 'page home five six' : games.length > 4 ? 'page home five' : 'page home'} style={themeVars(child.animal)}>
       <div className="tint" />
       <div className="top">
         <button className="pill name" onClick={() => go('/')} aria-label="להחליף ילד">
@@ -203,7 +203,7 @@ function Garden({ child }: { child: Child }) {
 
 /** מסגרת משותפת לכל המשחקים: דיבור, מדידת זמן, יציאה, מדבקה וסיום */
 function Game({ child, game, setChild }: { child: Child; game: (typeof GAMES)[number]; setChild: (c: Child) => void }) {
-  const { line, tell } = useVoice(child, [game.id === 'letters' || game.id === 'english' ? 'trace' : game.id === 'ttt' ? 'who' : game.id === 'sums' ? 'picnic' : 'count'])
+  const { line, tell } = useVoice(child, [game.id === 'letters' || game.id === 'english' ? 'trace' : game.id === 'ttt' ? 'who' : game.id === 'sums' ? 'picnic' : game.id === 'reading' ? 'rhi' : 'count'])
   const [round, setRound] = useState(0)
   const [done, setDone] = useState<Line | null>(null)
   const [exit, setExit] = useState(false)
@@ -227,9 +227,9 @@ function Game({ child, game, setChild }: { child: Child; game: (typeof GAMES)[nu
   const play = useMemo<Play>(() => ({
     child, line, tell,
     event: (e) => track({ ...e, child: child.id }),
-    finish: (l = ['done']) => {
+    finish: (l = ['done'], key) => {
       if (!alive.current) return
-      track({ child: child.id, type: 'round', game: game.id })
+      track({ child: child.id, type: 'round', game: game.id, key })
       setChild({ ...now.current, stickers: now.current.stickers + 1 })
       sfx.win()
       setDone(l)
@@ -252,7 +252,7 @@ function Game({ child, game, setChild }: { child: Child; game: (typeof GAMES)[nu
       {done && (
         <Sheet>
           <div className="sheet-pic"><Mascot who={child.animal} talks wave={1} /></div>
-          <h2>{done[0] === 'done' ? 'סִיַּמְנוּ!' : done[0] === 'done2' ? 'הַפִּיקְנִיק מוּכָן!' : done[0] === 'won' ? 'שָׁלוֹשׁ בְּשׁוּרָה!' : done[0] === 'draw' ? 'תֵּיקוּ!' : 'שִׂחַקְנוּ יָפֶה!'}</h2>
+          <h2>{done[0] === 'done' ? 'סִיַּמְנוּ!' : done[0] === 'done2' ? 'הַפִּיקְנִיק מוּכָן!' : done[0] === 'rdone' ? 'קָרָאת נִפְלָא!' : done[0] === 'won' ? 'שָׁלוֹשׁ בְּשׁוּרָה!' : done[0] === 'draw' ? 'תֵּיקוּ!' : 'שִׂחַקְנוּ יָפֶה!'}</h2>
           {done[0] === 'done2' && <img src="/art/picnic.webp" alt="" className="picnic" />}
           <div className="sticker"><img src={`/art/${stickerAt(child.stickers - 1)}.webp`} alt="" />מַדְבֵּקָה חֲדָשָׁה!</div>
           {timeUp(child)
